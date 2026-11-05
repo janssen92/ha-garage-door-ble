@@ -1,0 +1,27 @@
+{
+  "domain": "hoermann_ble",
+  "name": "Hörmann BlueSecur",
+  "bluetooth": [
+    {
+      "manufacturer_id": 1972
+    }
+  ],
+  "codeowners": [
+    "@janssen92"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "bluetooth_adapters"
+  ],
+  "documentation": "https://github.com/janssen92/hoermann-ha-integration",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/janssen92/hoermann-ha-integration/issues",
+  "loggers": [
+    "custom_components.hoermann_ble"
+  ],
+  "requirements": [
+    "cryptography"
+  ],
+  "version": "0.0.0"
+}

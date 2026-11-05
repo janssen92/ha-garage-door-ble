@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+.coverage
+coverage.xml
+.pytest_cache/
+.ruff_cache/
+
+# lokale Konfiguration und Schlüsselmaterial
+.env
+.env.*
+.hoermoles/
+*hoermoles-credentials*.json

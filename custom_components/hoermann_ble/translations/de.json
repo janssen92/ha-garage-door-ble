@@ -1,0 +1,84 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "description": "Wähle den Antrieb, der eingerichtet werden soll.",
+        "data": {
+          "address": "Antrieb"
+        }
+      },
+      "bluetooth_confirm": {
+        "description": "{name} ({address}) einrichten?"
+      }
+    },
+    "abort": {
+      "already_configured": "Tor ist bereits eingerichtet",
+      "no_devices_found": "Kein Tor in Reichweite gefunden"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "discrete_open_close": "Richtungsbefehle (Kanäle 4/5) für Öffnen/Schließen verwenden (unverifiziert)"
+        },
+        "data_description": {
+          "discrete_open_close": "Standardmäßig senden Öffnen, Schließen und Stopp den verifizierten Impuls-Kanal. Die Richtungskanäle 4/5 sind per Reverse Engineering ermittelt, aber nicht an echter Hardware verifiziert."
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "moving": {
+        "name": "In Bewegung"
+      },
+      "maintenance_required": {
+        "name": "Wartung erforderlich"
+      },
+      "protection_active": {
+        "name": "Schutz aktiv"
+      },
+      "vacation_mode": {
+        "name": "Urlaubsmodus"
+      },
+      "emergency_mode": {
+        "name": "Notbetrieb"
+      },
+      "warning_time": {
+        "name": "Vorwarnzeit"
+      },
+      "admins_can_be_teached": {
+        "name": "Kopplungsfenster offen"
+      }
+    },
+    "button": {
+      "impulse": {
+        "name": "Impuls"
+      },
+      "partial": {
+        "name": "Teilöffnung"
+      },
+      "ventilation": {
+        "name": "Lüftungsstellung"
+      },
+      "light": {
+        "name": "Licht (unverifiziert)"
+      }
+    },
+    "sensor": {
+      "position": {
+        "name": "Position"
+      }
+    }
+  },
+  "exceptions": {
+    "no_connectable_path": {
+      "message": "Kein Bluetooth-Adapter oder -Proxy in Reichweite, der sich mit {address} verbinden kann. Die Sensoren funktionieren weiter, zur Steuerung ist ein verbindungsfähiger Adapter nötig."
+    },
+    "command_failed": {
+      "message": "Senden des Befehls an {address} fehlgeschlagen: {error}"
+    }
+  }
+}
