@@ -66,6 +66,48 @@
     "button": {
       "ventilation": {
         "name": "Ventilation position"
+      },
+      "acknowledge_alarm": {
+        "name": "Acknowledge open-door alarm"
+      }
+    },
+    "event": {
+      "open_alarm": {
+        "name": "Open-door alarm",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "ventilating": "Ventilating (hint)",
+              "warning": "Warning",
+              "alarm": "Alarm",
+              "repeat": "Alarm repeated",
+              "acknowledged": "Acknowledged",
+              "cleared": "Cleared"
+            }
+          },
+          "level": {
+            "name": "Level"
+          }
+        }
+      }
+    },
+    "light": {
+      "light": {
+        "name": "Light"
+      }
+    },
+    "number": {
+      "warning_after": {
+        "name": "Open-door warning after"
+      },
+      "alarm_after": {
+        "name": "Open-door alarm after"
+      },
+      "repeat": {
+        "name": "Repeat open-door alarm every"
+      },
+      "ventilation_max": {
+        "name": "Ventilating up to"
       }
     },
     "sensor": {
@@ -99,11 +141,29 @@
             "name": "Channel"
           }
         }
+      },
+      "open_level": {
+        "name": "Open-door level",
+        "state": {
+          "closed": "Closed",
+          "ventilating": "Ventilating",
+          "open": "Open",
+          "warning": "Warning",
+          "alarm": "Alarm"
+        },
+        "state_attributes": {
+          "since": {
+            "name": "Since"
+          },
+          "acknowledged": {
+            "name": "Acknowledged"
+          }
+        }
       }
     },
-    "light": {
-      "light": {
-        "name": "Light"
+    "switch": {
+      "ventilation_hint": {
+        "name": "Hint while ventilating"
       }
     }
   },

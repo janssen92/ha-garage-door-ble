@@ -6,6 +6,23 @@ Zusatzsensoren; aktuell: Sensoren aus dem Advertisement). Basiert auf `the78mole
 
 Status: in Arbeit – siehe Issues (Spec: #2).
 
+## Alarm „Tor offen“
+
+Jedes Tor, auch ohne Koppeln, hat:
+
+- Sensor **Stufe „Tor offen“**: `Zu` · `Lüften` · `Offen` · `Warnung` · `Alarm` (Attribute `since`, `acknowledged`)
+- Ereignis **Meldung „Tor offen“**: `ventilating` (Hinweis), `warning`, `alarm`, `repeat`, `acknowledged`, `cleared`
+- Knopf **Alarm quittieren**: keine Wiederholungen mehr, bis das Tor zu ist
+- Einstellungen am Gerät: Warnung nach (2 min), Alarm nach (5 min), Wiederholung (5 min, 0 = keine),
+  Lüften bis (15 %), Hinweis beim Lüften (an)
+
+Bis „Lüften bis“ gilt das Tor nicht als offen. Der Zeitlauf zählt ab dem Öffnen und übersteht einen Neustart.
+
+Benachrichtigungen schickt die Integration nicht selbst. Dafür gibt es den Blueprint
+[`blueprints/automation/hoermann_ble/tor_offen.yaml`](blueprints/automation/hoermann_ble/tor_offen.yaml)
+(HA-App und/oder Telegram, Knöpfe „Quittieren“ und bei gekoppeltem Tor „Schließen“ mit Rückmeldung).
+Import in HA: *Einstellungen → Automationen & Szenen → Blueprints → Blueprint importieren* mit dem Link zur Datei.
+
 ## Aufbau
 
 - `custom_components/hoermann_ble/` – HA-Integration (Domain `hoermann_ble`)

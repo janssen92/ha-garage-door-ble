@@ -1,4 +1,5 @@
-"""Sensors: position and signal from the advertisement, operating data from the drive."""
+"""Sensors: position and signal from the advertisement, operating data from the
+drive, level of the open-door alarm."""
 
 from __future__ import annotations
 
@@ -18,7 +19,8 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import HoermannConfigEntry
 from .coordinator import HoermannCoordinator
-from .entity import HoermannEntity, HoermannOperatingEntity
+from .entity import HoermannAlarmEntity, HoermannEntity, HoermannOperatingEntity
+from .open_alarm import Level
 from .operating_data import EVENTS, OperatingData
 
 
@@ -79,12 +81,20 @@ OPERATING_SENSORS: tuple[OperatingSensorDescription, ...] = (
     ),
 )
 
+OPEN_LEVEL = SensorEntityDescription(
+    key="open_level",
+    translation_key="open_level",
+    device_class=SensorDeviceClass.ENUM,
+    options=[level.value for level in Level],
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: HoermannConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data.coordinator
     async_add_entities(HoermannSensor(coordinator, description) for description in SENSORS)
+    async_add_entities([OpenLevelSensor(entry.runtime_data.open_alarm, coordinator.address, entry, OPEN_LEVEL)])
     if (operating := entry.runtime_data.operating_data) is not None:
         async_add_entities(
             OperatingSensor(operating, coordinator.address, description) for description in OPERATING_SENSORS
@@ -114,3 +124,15 @@ class OperatingSensor(HoermannOperatingEntity, SensorEntity):
         if (event := self.coordinator.data.last_event) is None:
             return None
         return {"time": event.time.isoformat(), "channel": event.channel}
+
+
+class OpenLevelSensor(HoermannAlarmEntity, SensorEntity):
+    @property
+    def native_value(self) -> str | None:
+        level = self._alarm.level
+        return level.value if level is not None else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Since when the door is in its phase, and whether that was acknowledged."""
+        return {"since": self._alarm.since, "acknowledged": self._alarm.state.acknowledged}

@@ -66,6 +66,48 @@
     "button": {
       "ventilation": {
         "name": "Lüftungsstellung"
+      },
+      "acknowledge_alarm": {
+        "name": "Alarm „Tor offen“ quittieren"
+      }
+    },
+    "event": {
+      "open_alarm": {
+        "name": "Meldung „Tor offen“",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "ventilating": "Lüften (Hinweis)",
+              "warning": "Warnung",
+              "alarm": "Alarm",
+              "repeat": "Alarm wiederholt",
+              "acknowledged": "Quittiert",
+              "cleared": "Erledigt"
+            }
+          },
+          "level": {
+            "name": "Stufe"
+          }
+        }
+      }
+    },
+    "light": {
+      "light": {
+        "name": "Licht"
+      }
+    },
+    "number": {
+      "warning_after": {
+        "name": "Warnung „Tor offen“ nach"
+      },
+      "alarm_after": {
+        "name": "Alarm „Tor offen“ nach"
+      },
+      "repeat": {
+        "name": "Alarm „Tor offen“ wiederholen alle"
+      },
+      "ventilation_max": {
+        "name": "Lüften bis"
       }
     },
     "sensor": {
@@ -99,11 +141,29 @@
             "name": "Kanal"
           }
         }
+      },
+      "open_level": {
+        "name": "Stufe „Tor offen“",
+        "state": {
+          "closed": "Zu",
+          "ventilating": "Lüften",
+          "open": "Offen",
+          "warning": "Warnung",
+          "alarm": "Alarm"
+        },
+        "state_attributes": {
+          "since": {
+            "name": "Seit"
+          },
+          "acknowledged": {
+            "name": "Quittiert"
+          }
+        }
       }
     },
-    "light": {
-      "light": {
-        "name": "Licht"
+    "switch": {
+      "ventilation_hint": {
+        "name": "Hinweis beim Lüften"
       }
     }
   },
