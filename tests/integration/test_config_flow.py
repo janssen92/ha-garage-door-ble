@@ -14,7 +14,7 @@ from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
 from homeassistant.config_entries import SOURCE_BLUETOOTH, SOURCE_USER
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from lib.qr_texts import SERIAL_V2, SERIAL_V3
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from sim_drive import SimDrive
@@ -142,6 +142,33 @@ def scanners() -> Iterator[MagicMock]:
         yield mock
 
 
+class Listeners:
+    """Bluetooth callbacks the flow has registered and not yet cancelled."""
+
+    def __init__(self) -> None:
+        self.active = 0
+
+
+@pytest.fixture(autouse=True)
+def listeners() -> Iterator[Listeners]:
+    from homeassistant.components.bluetooth import async_register_callback
+
+    tracked = Listeners()
+
+    def register(*args, **kwargs):
+        cancel = async_register_callback(*args, **kwargs)
+        tracked.active += 1
+
+        def _cancel() -> None:
+            tracked.active -= 1
+            cancel()
+
+        return _cancel
+
+    with patch("custom_components.garage_door_ble.config_flow.async_register_callback", side_effect=register):
+        yield tracked
+
+
 async def _start(hass: HomeAssistant) -> dict:
     return await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
 
@@ -160,6 +187,7 @@ async def _identify(hass: HomeAssistant, *, last_trip: bool = False) -> dict:
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "identify"})
     assert result["type"] is FlowResultType.SHOW_PROGRESS
     assert result["progress_action"] == "identify"
+    assert result["description_placeholders"] == {"minutes": "2"}
     return result
 
 
@@ -175,12 +203,21 @@ async def _progress_result(hass: HomeAssistant, flow_id: str) -> dict:
         if hass.config_entries.flow.async_get(flow_id)["step_id"] != "identify":
             break
         await asyncio.sleep(0.01)
+    else:
+        pytest.fail("the identification did not end")
     await hass.async_block_till_done()
     return await hass.config_entries.flow.async_configure(flow_id)
 
 
 async def test_without_bluetooth_the_user_learns_why(hass: HomeAssistant, scanners: MagicMock) -> None:
     scanners.return_value = 0
+    result = await _start(hass)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "no_bluetooth"
+
+
+async def test_without_the_bluetooth_integration_too(hass: HomeAssistant, scanners: MagicMock) -> None:
+    scanners.side_effect = RuntimeError("BluetoothManager has not been set")
     result = await _start(hass)
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "no_bluetooth"
@@ -199,9 +236,9 @@ async def test_no_drive_in_range_offers_to_search_again(hass: HomeAssistant, sca
     assert result["step_id"] == "user"
 
 
-async def test_moving_the_door_picks_its_drive(hass: HomeAssistant, scanners: MagicMock) -> None:
+async def test_moving_the_door_picks_its_drive(hass: HomeAssistant, scanners: MagicMock, listeners: Listeners) -> None:
     result = await _identify(hass)
-    inject(hass, long_packet(serial=SERIAL_V3, position=0.5), OTHER_ADDRESS)  # idle: nothing happens
+    inject(hass, short_packet(serial=SERIAL_V3), OTHER_ADDRESS)  # idle: nothing happens
     assert await _still_identifying(hass, result["flow_id"])
 
     inject(hass, short_packet(serial=SERIAL_V3, moving=True), OTHER_ADDRESS)
@@ -214,6 +251,16 @@ async def test_moving_the_door_picks_its_drive(hass: HomeAssistant, scanners: Ma
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["result"].unique_id == OTHER_ADDRESS
     assert result["data"]["serial_no"] == str(SERIAL_V3)
+    assert listeners.active == 0
+
+
+async def test_a_changed_long_packet_alone_counts_as_moving(hass: HomeAssistant, scanners: MagicMock) -> None:
+    """The proxy may catch only long packets during a trip; their position changes."""
+    result = await _identify(hass)
+    inject(hass, long_packet(position=12.5))
+    result = await _progress_result(hass, result["flow_id"])
+    assert result["step_id"] == "choose"
+    assert result["description_placeholders"]["address"] == ADDRESS
 
 
 async def test_a_changed_position_counts_as_moving(hass: HomeAssistant, scanners: MagicMock) -> None:
@@ -226,13 +273,17 @@ async def test_a_changed_position_counts_as_moving(hass: HomeAssistant, scanners
     assert result["description_placeholders"]["address"] == ADDRESS
 
 
-async def test_an_old_moving_flag_does_not_count(hass: HomeAssistant, scanners: MagicMock) -> None:
+async def test_an_old_moving_flag_does_not_count(
+    hass: HomeAssistant, scanners: MagicMock, listeners: Listeners
+) -> None:
     """Home Assistant replays the last advertisement to a new listener; it may
     still be from the drive's last trip."""
     result = await _identify(hass, last_trip=True)
-    inject(hass, long_packet())  # together with the old status packet: "moving"
+    inject(hass, short_packet(serial=SERIAL_V3), OTHER_ADDRESS)
     assert await _still_identifying(hass, result["flow_id"])
     hass.config_entries.flow.async_abort(result["flow_id"])
+    await hass.async_block_till_done()
+    assert listeners.active == 0
 
 
 async def test_a_door_already_set_up_is_ignored(
@@ -248,18 +299,51 @@ async def test_a_door_already_set_up_is_ignored(
     hass.config_entries.flow.async_abort(result["flow_id"])
 
 
-async def test_no_movement_offers_another_try_or_the_list(hass: HomeAssistant, scanners: MagicMock) -> None:
+async def test_a_door_set_up_while_waiting_is_ignored(hass: HomeAssistant, scanners: MagicMock) -> None:
+    """E.g. via its Discovered card in another tab: setting it up again here would
+    replace that entry, and with it the Tor-Schlüssel."""
+    result = await _identify(hass)
+    MockConfigEntry(domain=DOMAIN, unique_id=ADDRESS, title="Garage", data={}).add_to_hass(hass)
+    inject(hass, short_packet(moving=True))
+    assert await _still_identifying(hass, result["flow_id"])
+
+    inject(hass, short_packet(serial=SERIAL_V3, moving=True), OTHER_ADDRESS)
+    result = await _progress_result(hass, result["flow_id"])
+    assert result["description_placeholders"]["address"] == OTHER_ADDRESS
+
+
+async def _not_identified(hass: HomeAssistant) -> dict:
     with patch("custom_components.garage_door_ble.config_flow.IDENTIFY_TIMEOUT", 0.01):
         result = await _identify(hass)
         result = await _progress_result(hass, result["flow_id"])
     assert result["type"] is FlowResultType.MENU
     assert result["step_id"] == "not_identified"
     assert result["menu_options"] == ["identify", "pick"]
+    assert result["description_placeholders"] == {"minutes": "2"}
+    return result
+
+
+async def test_no_movement_offers_another_try_or_the_list(
+    hass: HomeAssistant, scanners: MagicMock, listeners: Listeners
+) -> None:
+    result = await _not_identified(hass)
+    assert listeners.active == 0
 
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "identify"})
     assert result["type"] is FlowResultType.SHOW_PROGRESS
     inject(hass, short_packet(moving=True))
     result = await _progress_result(hass, result["flow_id"])
+    assert result["step_id"] == "choose"
+
+
+async def test_the_list_after_no_movement_is_current(hass: HomeAssistant, scanners: MagicMock) -> None:
+    result = await _not_identified(hass)
+    MockConfigEntry(domain=DOMAIN, unique_id=ADDRESS, title="Garage", data={}).add_to_hass(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "pick"})
+    assert result["step_id"] == "pick"
+    with pytest.raises(InvalidData):
+        await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_ADDRESS: ADDRESS})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_ADDRESS: OTHER_ADDRESS})
     assert result["step_id"] == "choose"
 
 

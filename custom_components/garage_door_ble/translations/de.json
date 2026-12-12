@@ -13,7 +13,7 @@
         "description": "Kein Antrieb mit BlueSecur in Reichweite, der noch nicht eingerichtet ist.\n\n- Der Antrieb muss Strom haben und in Reichweite eines Bluetooth-Adapters oder -Proxys von Home Assistant sein. Eine Garage ist oft zu weit weg: Ein ESPHome-Bluetooth-Proxy in der Nähe hilft.\n- Bluetooth muss am Antrieb an sein (das Bluetooth-Symbol leuchtet).\n- Schon eingerichtete Antriebe erscheinen nicht.\n\nAbsenden sucht erneut."
       },
       "not_identified": {
-        "description": "Innerhalb von 2 Minuten hat kein Antrieb eine Bewegung gemeldet. Vielleicht kommt sein Bluetooth-Signal zu selten bei Home Assistant an. Versuch es noch einmal oder wähle aus der Liste.",
+        "description": "Innerhalb von {minutes} Minuten hat kein Antrieb eine Bewegung gemeldet. Vielleicht kommt sein Bluetooth-Signal zu selten bei Home Assistant an. Versuch es noch einmal oder wähle aus der Liste.",
         "menu_options": {
           "identify": "Noch einmal: Tor fahren",
           "pick": "Aus der Liste wählen (nach Bluetooth-Adresse)"
@@ -41,7 +41,7 @@
       }
     },
     "progress": {
-      "identify": "Öffne oder schließe jetzt das Tor, das du einrichten willst, mit dem Handsender oder Taster. Home Assistant wartet bis zu 2 Minuten darauf, dass ein Antrieb die Bewegung meldet.\n\nSchon eingerichtete Antriebe zählen nicht."
+      "identify": "Öffne oder schließe jetzt das Tor, das du einrichten willst, mit dem Handsender oder Taster. Fahre nur dieses eine Tor. Home Assistant wartet bis zu {minutes} Minuten darauf, dass ein Antrieb die Bewegung meldet.\n\nSchon eingerichtete Antriebe zählen nicht."
     },
     "abort": {
       "no_bluetooth": "Home Assistant hat keinen Bluetooth-Adapter oder -Proxy. Richte zuerst Bluetooth ein, z. B. einen ESPHome-Bluetooth-Proxy in der Nähe der Garage.",

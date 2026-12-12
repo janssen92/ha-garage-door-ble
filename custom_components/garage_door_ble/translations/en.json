@@ -13,7 +13,7 @@
         "description": "No drive with BlueSecur that is not set up yet is in range.\n\n- The drive must be powered and within reach of a Bluetooth adapter or proxy of Home Assistant. A garage is often too far away: an ESPHome Bluetooth proxy nearby helps.\n- Bluetooth must be on at the drive (the Bluetooth symbol lights up).\n- Drives already set up are not listed.\n\nSubmit to search again."
       },
       "not_identified": {
-        "description": "No drive reported a movement within 2 minutes. Maybe its Bluetooth signal does not reach Home Assistant often enough. Try again, or choose from the list.",
+        "description": "No drive reported a movement within {minutes} minutes. Maybe its Bluetooth signal does not reach Home Assistant often enough. Try again, or choose from the list.",
         "menu_options": {
           "identify": "Try again: move the door",
           "pick": "Choose from the list (by Bluetooth address)"
@@ -41,7 +41,7 @@
       }
     },
     "progress": {
-      "identify": "Now open or close the door you want to set up, with its remote control or wall button. Waiting up to 2 minutes for a drive to report the movement.\n\nDrives already set up are ignored."
+      "identify": "Now open or close the door you want to set up, with its remote control or wall button. Move only this one door. Waiting up to {minutes} minutes for a drive to report the movement.\n\nDrives already set up are ignored."
     },
     "abort": {
       "no_bluetooth": "Home Assistant has no Bluetooth adapter or proxy. Set up Bluetooth first, e.g. an ESPHome Bluetooth proxy near the garage.",
