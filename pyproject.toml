@@ -23,6 +23,10 @@ dev = [
 package = false
 # HA and aioesphomeapi pin conflicting cryptography versions on macOS/x86_64
 environments = ["sys_platform == 'linux'"]
+# Test-only: the HA version behind pytest-homeassistant-custom-component pins
+# Pillow 12.3.0 with known vulnerabilities. Nothing of it ships with the
+# integration; drop this once that package moves to an HA with Pillow >= 13.
+override-dependencies = ["pillow>=13.0.0"]
 
 [tool.ruff]
 line-length = 120
