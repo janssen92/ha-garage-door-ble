@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -21,7 +23,7 @@ from custom_components.garage_door_ble.const import (
     OPERATING_DATA_RETRY,
 )
 from custom_components.garage_door_ble.controller import DriveBusy, DriveController
-from custom_components.garage_door_ble.drive_lib import DriveClient, NoAcknowledgement
+from custom_components.garage_door_ble.drive_lib import Credentials, DriveClient, NoAcknowledgement
 from custom_components.garage_door_ble.operating_data import (
     SERVICE_CYCLES,
     SERVICE_OPERATING_HOURS,
@@ -30,7 +32,7 @@ from custom_components.garage_door_ble.operating_data import (
     operating_data,
 )
 
-from .conftest import ADDRESS, inject, long_packet, short_packet
+from .conftest import ADDRESS, inject, long_packet, short_packet, state_of
 
 HOURS = "sensor.garage_operating_hours"
 CYCLES = "sensor.garage_door_cycles"
@@ -77,7 +79,7 @@ def sim() -> SimDrive:
 
 
 @pytest.fixture
-def controller(hass: HomeAssistant, sim: SimDrive):
+def controller(hass: HomeAssistant, sim: SimDrive) -> Iterator[DriveController]:
     with (
         patch(
             "custom_components.garage_door_ble.controller.bluetooth.async_ble_device_from_address",
@@ -101,7 +103,7 @@ async def test_reads_counters_and_log_in_one_connection(controller: DriveControl
 
 
 async def test_counters_survive_a_failing_log(controller: DriveController) -> None:
-    async def no_log(self, credentials, **kwargs):
+    async def no_log(self: DriveClient, credentials: Credentials, **_kwargs: object) -> list[tuple[int, int, bytes]]:
         raise NoAcknowledgement("reading the log")
 
     with patch.object(DriveClient, "read_log", no_log):
@@ -111,7 +113,7 @@ async def test_counters_survive_a_failing_log(controller: DriveController) -> No
 async def test_a_command_cancels_a_background_read(controller: DriveController, sim: SimDrive) -> None:
     hang, started = asyncio.Event(), asyncio.Event()
 
-    async def slow_read(self, credentials, **kwargs):
+    async def slow_read(self: DriveClient, credentials: Credentials, **_kwargs: object) -> dict[int, int]:
         started.set()
         await hang.wait()
         return {}
@@ -145,13 +147,14 @@ async def test_cancelling_the_reader_itself_is_no_busy_drive(controller: DriveCo
 
     cancelled = asyncio.Event()
 
-    async def slow_read(self, credentials, **kwargs):
+    async def slow_read(self: DriveClient, credentials: Credentials, **_kwargs: object) -> dict[int, int]:
         started.set()
         try:
             await hang.wait()
         except asyncio.CancelledError:
             cancelled.set()
             raise
+        return {}
 
     with patch.object(DriveClient, "read_service_data", slow_read):
         read = asyncio.create_task(controller.async_read_operating_data())
@@ -180,7 +183,7 @@ def _run(hass: HomeAssistant, *positions: float, end: float) -> None:
 
 
 async def test_sensors_after_setup_and_after_a_run(
-    hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer: FrozenDateTimeFactory
 ) -> None:
     read = AsyncMock(
         side_effect=[
@@ -190,10 +193,10 @@ async def test_sensors_after_setup_and_after_a_run(
     )
     with patch(READ, read), patch(PROPERTIES, AsyncMock(return_value={})):
         await _setup(hass, entry_with_key)
-        assert hass.states.get(HOURS).state == "43"
-        assert hass.states.get(HOURS).attributes["unit_of_measurement"] == "h"
-        assert hass.states.get(CYCLES).state == "12"
-        assert hass.states.get(EVENT).state == "register_root"
+        assert state_of(hass, HOURS).state == "43"
+        assert state_of(hass, HOURS).attributes["unit_of_measurement"] == "h"
+        assert state_of(hass, CYCLES).state == "12"
+        assert state_of(hass, EVENT).state == "register_root"
 
         _run(hass, 10, 50, end=100)
         await hass.async_block_till_done(wait_background_tasks=True)
@@ -202,14 +205,16 @@ async def test_sensors_after_setup_and_after_a_run(
         async_fire_time_changed(hass)
         await hass.async_block_till_done(wait_background_tasks=True)
         assert read.await_count == 2
-    assert hass.states.get(CYCLES).state == "13"
-    event = hass.states.get(EVENT)
+    assert state_of(hass, CYCLES).state == "13"
+    event = state_of(hass, EVENT)
     assert event.state == "impuls_with_clock"
     assert event.attributes["channel"] == 4
     assert event.attributes["time"] == "2000-01-01T00:01:40+00:00"
 
 
-async def test_a_new_run_postpones_the_read(hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer) -> None:
+async def test_a_new_run_postpones_the_read(
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
     read = AsyncMock(return_value=({}, []))
     with patch(READ, read), patch(PROPERTIES, AsyncMock(return_value={})):
         await _setup(hass, entry_with_key)
@@ -232,7 +237,7 @@ async def test_a_new_run_postpones_the_read(hass: HomeAssistant, entry_with_key:
         assert read.await_count == 2
 
 
-async def test_hourly(hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer) -> None:
+async def test_hourly(hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
     read = AsyncMock(return_value=({SERVICE_OPERATING_HOURS: 1}, []))
     with patch(READ, read):
         await _setup(hass, entry_with_key)
@@ -245,14 +250,14 @@ async def test_hourly(hass: HomeAssistant, entry_with_key: MockConfigEntry, free
 BUSY = DriveBusy(translation_domain=DOMAIN, translation_key="drive_busy")
 
 
-async def _later(hass: HomeAssistant, freezer, seconds: float) -> None:
+async def _later(hass: HomeAssistant, freezer: FrozenDateTimeFactory, seconds: float) -> None:
     freezer.tick(timedelta(seconds=seconds))
     async_fire_time_changed(hass)
     await hass.async_block_till_done(wait_background_tasks=True)
 
 
 async def test_busy_drive_keeps_the_values_and_tries_again_soon(
-    hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer: FrozenDateTimeFactory
 ) -> None:
     """E.g. the afterglow is still read when the read after a run is due."""
     read = AsyncMock(side_effect=[({SERVICE_CYCLES: 12}, []), BUSY, ({SERVICE_CYCLES: 13}, [])])
@@ -261,38 +266,40 @@ async def test_busy_drive_keeps_the_values_and_tries_again_soon(
         _run(hass, 10, end=100)
         await _later(hass, freezer, OPERATING_DATA_AFTER_RUN + 1)
         assert read.await_count == 2
-        assert hass.states.get(CYCLES).state == "12"
+        assert state_of(hass, CYCLES).state == "12"
         await _later(hass, freezer, OPERATING_DATA_AFTER_RUN + 1)
     assert read.await_count == 3
-    assert hass.states.get(CYCLES).state == "13"
+    assert state_of(hass, CYCLES).state == "13"
 
 
 async def test_failed_first_read_is_tried_once_more(
-    hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer: FrozenDateTimeFactory
 ) -> None:
     """After a restart the Bluetooth proxies may not be connected yet."""
     read = AsyncMock(side_effect=[HomeAssistantError("no proxy"), ({SERVICE_OPERATING_HOURS: 43}, [])])
     with patch(READ, read):
         await _setup(hass, entry_with_key)
-        assert hass.states.get(HOURS).state == "unavailable"
+        assert state_of(hass, HOURS).state == "unavailable"
         await _later(hass, freezer, OPERATING_DATA_RETRY + 1)
-    assert hass.states.get(HOURS).state == "43"
+    assert state_of(hass, HOURS).state == "43"
 
 
-async def test_only_one_retry(hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer) -> None:
+async def test_only_one_retry(
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
     read = AsyncMock(side_effect=HomeAssistantError("out of range"))
     with patch(READ, read):
         await _setup(hass, entry_with_key)
         for _ in range(3):
             await _later(hass, freezer, OPERATING_DATA_RETRY + 1)
     assert read.await_count == 2
-    assert hass.states.get(HOURS).state == "unavailable"
+    assert state_of(hass, HOURS).state == "unavailable"
 
 
 async def test_busy_drive_before_the_first_read(hass: HomeAssistant, entry_with_key: MockConfigEntry) -> None:
     with patch(READ, AsyncMock(side_effect=BUSY)):
         await _setup(hass, entry_with_key)
-    assert hass.states.get(HOURS).state == "unavailable"
+    assert state_of(hass, HOURS).state == "unavailable"
 
 
 async def test_sensors_only_entry_reads_nothing(hass: HomeAssistant, entry_sensors_only: MockConfigEntry) -> None:

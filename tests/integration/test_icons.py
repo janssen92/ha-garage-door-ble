@@ -10,8 +10,8 @@ PACKAGE = Path(__file__).parents[2] / "custom_components" / "garage_door_ble"
 
 
 def _load(name: str) -> dict[str, Any]:
-    data: dict[str, Any] = json.loads((PACKAGE / name).read_text())
-    return data["entity"]
+    entities: dict[str, Any] = json.loads((PACKAGE / name).read_text())["entity"]
+    return entities
 
 
 def _states(entry: dict[str, Any]) -> set[str]:

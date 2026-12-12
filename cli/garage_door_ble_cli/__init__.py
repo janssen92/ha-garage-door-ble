@@ -15,6 +15,7 @@ if "drive_lib" not in sys.modules:
     _spec = importlib.util.spec_from_file_location(
         "drive_lib", _LIB_DIR / "__init__.py", submodule_search_locations=[str(_LIB_DIR)]
     )
+    assert _spec is not None and _spec.loader is not None, _LIB_DIR
     _module = importlib.util.module_from_spec(_spec)
     sys.modules["drive_lib"] = _module
     _spec.loader.exec_module(_module)

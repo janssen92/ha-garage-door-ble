@@ -126,7 +126,12 @@ class SimDrive:
 
     def _send(self, link: _Link, frame: bytes) -> None:
         """Notifications arrive asynchronously, like over the air."""
-        asyncio.get_running_loop().call_soon(lambda: link.up and link.notify(frame))
+
+        def deliver() -> None:
+            if link.up:
+                link.notify(frame)
+
+        asyncio.get_running_loop().call_soon(deliver)
 
     def _notify_signed(self, link: _Link, notif_type: int, payload: bytes = b"") -> None:
         link.challenge = os.urandom(8)
@@ -249,6 +254,7 @@ class SimTransport(BleTransport):
 
     async def start_notify(self, callback: Callable[[bytes], None]) -> None:
         self._callback = callback
+        assert self._link is not None, "not connected"
         self._drive._subscribed(self._link)
 
     async def stop_notify(self) -> None:
@@ -288,6 +294,7 @@ class SimBleakClient:
     async def start_notify(self, char: str, callback: Callable[[object, bytearray], None]) -> None:
         assert char == p.BC_RX
         self._callback = callback
+        assert self._link is not None, "not connected"
         self._drive._subscribed(self._link)
 
     async def stop_notify(self, char: str) -> None:

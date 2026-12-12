@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import time
 from collections.abc import Iterator
+from typing import TypedDict, Unpack
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
 from homeassistant.components.bluetooth.api import _get_manager
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.garage_door_ble.const import (
@@ -51,11 +52,19 @@ def full_payload(
     return bytes(data)
 
 
-def short_packet(**kwargs) -> bytes:
+class Packet(TypedDict, total=False):
+    position: float
+    moving: bool
+    low_battery: bool
+    serial: int
+    status_bit6: bool
+
+
+def short_packet(**kwargs: Unpack[Packet]) -> bytes:
     return full_payload(**kwargs)[:6]
 
 
-def long_packet(**kwargs) -> bytes:
+def long_packet(**kwargs: Unpack[Packet]) -> bytes:
     return full_payload(**kwargs)[6:23]
 
 
@@ -104,8 +113,15 @@ KEY_DATA = {
 }
 
 
+def state_of(hass: HomeAssistant, entity_id: str) -> State:
+    """The entity's state, which the test expects to exist."""
+    state = hass.states.get(entity_id)
+    assert state is not None, entity_id
+    return state
+
+
 @pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations, mock_bluetooth):
+def auto_enable_custom_integrations(enable_custom_integrations: None, mock_bluetooth: None) -> None:
     """Load the integration from custom_components with Bluetooth mocked out."""
 
 

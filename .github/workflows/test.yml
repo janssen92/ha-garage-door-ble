@@ -34,7 +34,7 @@ jobs:
           ruff format --check .
 
       - name: Mypy (strict)
-        run: mypy
+        run: sh scripts/mypy.sh
 
       - name: Pytest with coverage
         run: pytest --cov-report=xml --junitxml=junit.xml -o junit_family=legacy

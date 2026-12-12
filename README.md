@@ -68,6 +68,7 @@ Python ≥ 3.14.2:
 ```
 uv sync
 uv run ruff check . && uv run ruff format --check .
+uv run sh scripts/mypy.sh
 uv run pytest
 ```
 

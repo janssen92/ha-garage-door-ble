@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 from unittest.mock import AsyncMock
 
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
@@ -21,7 +22,7 @@ from custom_components.garage_door_ble.const import (
     RUN_SCAN_ROUNDS,
 )
 
-from .conftest import OTHER_ADDRESS, inject, long_packet, short_packet
+from .conftest import ADDRESS, OTHER_ADDRESS, inject, long_packet, short_packet, state_of
 
 REFRESH = "button.garage_query_position"
 PERIODIC_SCAN_INTERVAL = timedelta(minutes=DEFAULT_SCAN_INTERVAL)
@@ -42,7 +43,7 @@ async def test_the_button_asks_for_an_active_scan(
 ) -> None:
     await _setup(hass, entry_sensors_only)
     # usable before the drive was seen at all - that is when it is needed most
-    assert hass.states.get(REFRESH).state != "unavailable"
+    assert state_of(hass, REFRESH).state != "unavailable"
     await hass.services.async_call("button", "press", {"entity_id": REFRESH}, blocking=True)
     active_scan.assert_awaited_once_with(hass, ACTIVE_SCAN_DURATION)
 
@@ -116,9 +117,9 @@ async def test_one_periodic_scan_for_all_drives(
     other.add_to_hass(hass)
     await _setup(hass, entry_with_key)  # sets up both
     assert other.state is ConfigEntryState.LOADED
-    for drive in (entry_with_key, other):  # positions known: no start-up scan
-        inject(hass, short_packet(position=0), drive.unique_id)
-        inject(hass, long_packet(position=0), drive.unique_id)
+    for address in (ADDRESS, OTHER_ADDRESS):  # positions known: no start-up scan
+        inject(hass, short_packet(position=0), address)
+        inject(hass, long_packet(position=0), address)
     await hass.async_block_till_done()
 
     async_fire_time_changed(hass, dt_util.utcnow() + PERIODIC_SCAN_INTERVAL + timedelta(seconds=1))
@@ -153,7 +154,7 @@ async def _scans_within(hass: HomeAssistant, minutes: float, active_scan: AsyncM
 
 
 async def test_the_interval_is_an_option(
-    hass: HomeAssistant, entry_with_key: MockConfigEntry, active_scan: AsyncMock, freezer
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, active_scan: AsyncMock, freezer: FrozenDateTimeFactory
 ) -> None:
     await _setup(hass, entry_with_key)
     inject(hass, long_packet(position=0))
@@ -178,16 +179,16 @@ async def test_interval_zero_turns_the_periodic_scan_off(
 
 
 async def test_the_shortest_interval_of_all_doors_applies(
-    hass: HomeAssistant, entry_with_key: MockConfigEntry, active_scan: AsyncMock, freezer
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, active_scan: AsyncMock, freezer: FrozenDateTimeFactory
 ) -> None:
     other = MockConfigEntry(
         domain=DOMAIN, unique_id=OTHER_ADDRESS, title="Garage 2", data={}, options={CONF_SCAN_INTERVAL: 2}
     )
     other.add_to_hass(hass)
     await _setup(hass, entry_with_key)
-    for drive in (entry_with_key, other):
-        inject(hass, short_packet(position=0), drive.unique_id)
-        inject(hass, long_packet(position=0), drive.unique_id)
+    for address in (ADDRESS, OTHER_ADDRESS):
+        inject(hass, short_packet(position=0), address)
+        inject(hass, long_packet(position=0), address)
     await hass.async_block_till_done()
     freezer.tick(timedelta(minutes=2, seconds=1))
     async_fire_time_changed(hass)
