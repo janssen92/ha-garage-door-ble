@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Iterator
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
@@ -105,6 +107,13 @@ KEY_DATA = {
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations, mock_bluetooth):
     """Load the integration from custom_components with Bluetooth mocked out."""
+
+
+@pytest.fixture(autouse=True)
+def active_scan() -> Iterator[AsyncMock]:
+    """The on-demand active scan; the real one would wait for its whole window."""
+    with patch("custom_components.garage_door_ble.coordinator.async_request_active_scan") as mock:
+        yield mock
 
 
 @pytest.fixture

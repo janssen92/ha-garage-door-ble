@@ -89,6 +89,9 @@
       },
       "acknowledge_alarm": {
         "name": "Acknowledge open-door alarm"
+      },
+      "query_position": {
+        "name": "Query position"
       }
     },
     "event": {
