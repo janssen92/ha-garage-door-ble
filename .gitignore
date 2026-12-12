@@ -11,3 +11,4 @@ coverage.xml
 .env.*
 .hoermoles/
 *hoermoles-credentials*.json
+junit.xml

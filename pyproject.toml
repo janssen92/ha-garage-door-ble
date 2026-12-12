@@ -61,4 +61,4 @@ testpaths = ["tests"]
 pythonpath = [".", "cli"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "--cov=custom_components/garage_door_ble --cov-report=term-missing --cov-fail-under=80"
+addopts = "--cov=custom_components/garage_door_ble --cov=cli/garage_door_ble_cli --cov-branch --cov-report=term-missing --cov-fail-under=80"
