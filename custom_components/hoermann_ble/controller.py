@@ -17,8 +17,8 @@ from homeassistant.components import bluetooth
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
-from .const import CONTROL_TIMEOUT, DOMAIN
-from .hoermann_lib import Credentials, HoermannClient, HoermannError
+from .const import CONTROL_TIMEOUT, DOMAIN, PAIRING_TIMEOUT
+from .hoermann_lib import Credentials, DriveDisconnected, DriveUnreachable, HoermannClient, HoermannError
 from .hoermann_lib.ble_transport import BleakTransport
 
 _LOGGER = logging.getLogger(__name__)
@@ -64,25 +64,69 @@ class DriveController:
     async def _async_session[T](self, exchange: Callable[[HoermannClient], Awaitable[T]]) -> T:
         """Connect, wait for the challenge, run `exchange`, leave - one drive at a time."""
         async with self._lock:
-            ble_device = bluetooth.async_ble_device_from_address(self._hass, self.address, connectable=True)
-            if ble_device is None:
-                raise HomeAssistantError(
-                    translation_domain=DOMAIN,
-                    translation_key="no_connectable_path",
-                    translation_placeholders={"address": self.address},
-                )
             try:
-                async with asyncio.timeout(CONTROL_TIMEOUT):
-                    client = await establish_connection(
-                        BleakClientWithServiceCache, ble_device, self._name, max_attempts=3
-                    )
-                    transport = BleakTransport.from_client(client, on_log=_LOGGER.debug)
-                    async with HoermannClient(transport, on_log=_LOGGER.debug) as hoermann:
-                        await hoermann.wait_for_any_notification(timeout=10.0)
-                        return await exchange(hoermann)
-            except (BleakError, HoermannError, TimeoutError) as exc:
-                raise HomeAssistantError(
-                    translation_domain=DOMAIN,
-                    translation_key="command_failed",
-                    translation_placeholders={"address": self.address, "error": str(exc) or type(exc).__name__},
-                ) from exc
+                return await _async_connected(self._hass, self.address, self._name, exchange)
+            except DriveUnreachable as exc:
+                if exc.__cause__ is None:  # no adapter or proxy can connect at all
+                    raise HomeAssistantError(
+                        translation_domain=DOMAIN,
+                        translation_key="no_connectable_path",
+                        translation_placeholders={"address": self.address},
+                    ) from exc
+                raise _command_failed(self.address, exc.__cause__) from exc.__cause__
+            except HoermannError as exc:
+                raise _command_failed(self.address, exc) from exc
+
+
+async def async_register(
+    hass: HomeAssistant, address: str, name: str, qr_text: str, *, pairing_window_open: bool | None
+) -> Credentials:
+    """Pairing over Home Assistant's Bluetooth: the drive's QR text in, the
+    Tor-Schlüssel out. Raises the library's errors (QrFormatError,
+    PairingWindowClosed, RegistrationRejected, NoAcknowledgement,
+    DriveDisconnected, DriveUnreachable ...) so the config flow can name the cause."""
+
+    async def register(hoermann: HoermannClient) -> Credentials:
+        return await hoermann.register(qr_text, address, pairing_window_open=pairing_window_open)
+
+    return await _async_connected(hass, address, name, register, within=PAIRING_TIMEOUT)
+
+
+async def _async_connected[T](
+    hass: HomeAssistant,
+    address: str,
+    name: str,
+    exchange: Callable[[HoermannClient], Awaitable[T]],
+    *,
+    within: float = CONTROL_TIMEOUT,
+) -> T:
+    """Connect, wait for the challenge, run `exchange`, leave. Connection
+    problems become DriveUnreachable (with the cause, if there is one)."""
+    ble_device = bluetooth.async_ble_device_from_address(hass, address, connectable=True)
+    if ble_device is None:
+        raise DriveUnreachable(f"No Bluetooth adapter or proxy that can connect to {address} is in range.")
+    try:
+        async with asyncio.timeout(within):
+            try:
+                client = await establish_connection(BleakClientWithServiceCache, ble_device, name, max_attempts=3)
+            except BleakError as exc:
+                raise DriveUnreachable(str(exc) or type(exc).__name__) from exc
+            transport = BleakTransport.from_client(client, on_log=_LOGGER.debug)
+            async with HoermannClient(transport, on_log=_LOGGER.debug) as hoermann:
+                await hoermann.wait_for_any_notification(timeout=10.0)
+                return await exchange(hoermann)
+    except BleakError as exc:
+        # A command may already be out: the drive may have acted on it.
+        raise DriveDisconnected("talking to the drive", outcome_unknown=True) from exc
+    except TimeoutError as exc:
+        if isinstance(exc, HoermannError):
+            raise
+        raise DriveUnreachable("The drive did not answer in time.") from exc
+
+
+def _command_failed(address: str, exc: BaseException) -> HomeAssistantError:
+    return HomeAssistantError(
+        translation_domain=DOMAIN,
+        translation_key="command_failed",
+        translation_placeholders={"address": address, "error": str(exc) or type(exc).__name__},
+    )

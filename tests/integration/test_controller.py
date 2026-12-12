@@ -11,8 +11,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from sim_drive import SimDrive
 
-from custom_components.hoermann_ble.controller import DriveController
-from custom_components.hoermann_ble.hoermann_lib import DriveDisconnected
+from custom_components.hoermann_ble.controller import DriveController, _async_connected
+from custom_components.hoermann_ble.hoermann_lib import DriveDisconnected, DriveUnreachable
 
 from .conftest import ADDRESS
 
@@ -126,3 +126,33 @@ async def test_reads_properties(hass: HomeAssistant, controller: DriveController
     ):
         assert await controller.async_read_properties([17]) == {17: 2}
     assert drive.rejected == []
+
+
+async def _talk(hass: HomeAssistant, drive: SimDrive, exchange, within: float = 5.0):
+    with (
+        patch(
+            "custom_components.hoermann_ble.controller.bluetooth.async_ble_device_from_address",
+            return_value=MagicMock(),
+        ),
+        patch("custom_components.hoermann_ble.controller.establish_connection", return_value=drive.bleak_client()),
+    ):
+        return await _async_connected(hass, ADDRESS, "Garage", exchange, within=within)
+
+
+async def test_bluetooth_error_while_talking_is_a_lost_link(hass: HomeAssistant, drive: SimDrive) -> None:
+    async def exchange(_hoermann):
+        raise BleakError("gone")
+
+    with pytest.raises(DriveDisconnected) as err:
+        await _talk(hass, drive, exchange)
+    assert err.value.outcome_unknown
+    assert not drive.is_connected
+
+
+async def test_a_silent_drive_is_unreachable(hass: HomeAssistant, drive: SimDrive) -> None:
+    async def exchange(_hoermann):
+        await asyncio.Event().wait()
+
+    with pytest.raises(DriveUnreachable):
+        await _talk(hass, drive, exchange, within=0.05)
+    assert not drive.is_connected

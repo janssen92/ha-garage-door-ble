@@ -53,6 +53,7 @@ VENTILATION_POSITION: Final = 11.0
 DEFAULT_AFTERGLOW: Final = 60.0
 MENU_AFTERGLOW: Final = 26  # read from the drive after the first run
 
-# Seconds for connect + challenge + command; the drive itself drops the link
-# shortly after the command anyway.
+# Seconds for connect + challenge + command.
 CONTROL_TIMEOUT: Final = 20.0
+# Pairing waits up to 20 s for the drive's acknowledgement and 15 s for the key.
+PAIRING_TIMEOUT: Final = 60.0

@@ -28,14 +28,20 @@ SERIAL = 302626026414510307
 ROOT_KEY = bytes(range(32))
 
 
-def full_payload(position: float = 0.0, moving: bool = False, low_battery: bool = False, serial: int = SERIAL) -> bytes:
+def full_payload(
+    position: float = 0.0,
+    moving: bool = False,
+    low_battery: bool = False,
+    serial: int = SERIAL,
+    pairing_window: bool = False,
+) -> bytes:
     """Both advertisement packets back to back (without the company id), laid out
     like hoermoles-ble's own test vectors: [product_id][product_class][status]
     [product_data(13)][serial(8)] - product_class 2 = Supramatic."""
     data = bytearray(25)
     data[0] = 2  # product_id
     data[1] = 2  # product_class
-    data[2] = 0b00001101 | (0b01000000 if moving else 0)
+    data[2] = 0b00001101 | (0b01000000 if moving else 0) | (0b00100000 if pairing_window else 0)
     data[3] = 0b00000100 if low_battery else 0
     data[7] = int(position * 2)
     data[15:23] = serial.to_bytes(8, "little")

@@ -8,13 +8,34 @@
           "address": "Drive"
         }
       },
-      "bluetooth_confirm": {
-        "description": "Set up {name} ({address})?"
+      "choose": {
+        "description": "{name} ({address}): pair it to control the door, or only show its state.",
+        "menu_options": {
+          "pair": "Pair (control the door)",
+          "sensors_only": "Sensors only (pair later via reconfigure)"
+        }
+      },
+      "pair": {
+        "title": "Pair {name}",
+        "description": "Enter the text of the QR code on the drive's nameplate (scan it with any QR app and copy the text). The drive must be in pairing mode: press its Bluetooth button; after a Bluetooth reset (menu 19, parameter 02) it is.",
+        "data": {
+          "qr_text": "QR text"
+        }
       }
     },
     "abort": {
       "already_configured": "Drive is already set up",
-      "no_devices_found": "No devices found on the network"
+      "no_devices_found": "No devices found on the network",
+      "paired": "Paired - the door can now be controlled."
+    },
+    "error": {
+      "qr_invalid": "That is not the text of a Hörmann QR code (version 2 or 3), or it is incomplete.",
+      "qr_wrong_drive": "This QR code belongs to a different drive.",
+      "pairing_window_closed": "The drive does not accept a new pairing. Press its Bluetooth button (the symbol must blink) and try again. If it is already paired with another app or Home Assistant, a Bluetooth reset is needed first (menu 19, parameter 02).",
+      "registration_rejected": "The drive refused the pairing: {error}",
+      "disconnected": "The connection dropped during pairing: {error} Try again; if the drive was paired anyway, this does no harm.",
+      "cannot_connect": "The drive cannot be reached: {error} A Bluetooth adapter or proxy that can connect must be in range.",
+      "unknown": "Pairing failed: {error}"
     }
   },
   "entity": {

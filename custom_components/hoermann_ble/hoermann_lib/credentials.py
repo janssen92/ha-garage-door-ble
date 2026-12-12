@@ -16,7 +16,7 @@ import json
 import os
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .config import resolve_config_dir
@@ -40,7 +40,7 @@ def list_saved_credential_paths(config_dir: str | Path | None = None) -> list[Pa
 class Credentials:
     device_address: str
     root_id: int
-    root_key: bytes
+    root_key: bytes = field(repr=False)  # the Tor-Schlüssel: never in a log line
     qr_prefix: str = ""
     created_unix: int = 0
 

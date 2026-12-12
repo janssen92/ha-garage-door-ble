@@ -8,13 +8,34 @@
           "address": "Antrieb"
         }
       },
-      "bluetooth_confirm": {
-        "description": "{name} ({address}) einrichten?"
+      "choose": {
+        "description": "{name} ({address}): koppeln, um das Tor zu steuern, oder nur den Zustand anzeigen.",
+        "menu_options": {
+          "pair": "Koppeln (Tor steuern)",
+          "sensors_only": "Nur Sensoren (später per Neukonfiguration koppeln)"
+        }
+      },
+      "pair": {
+        "title": "{name} koppeln",
+        "description": "Text des QR-Codes vom Typenschild des Antriebs eingeben (mit einer QR-App scannen und den Text kopieren). Der Antrieb muss im Kopplungsmodus sein: Bluetooth-Taste am Antrieb drücken; nach einem Bluetooth-Reset (Menü 19, Parameter 02) ist er es.",
+        "data": {
+          "qr_text": "QR-Text"
+        }
       }
     },
     "abort": {
       "already_configured": "Tor ist bereits eingerichtet",
-      "no_devices_found": "Kein Tor in Reichweite gefunden"
+      "no_devices_found": "Kein Tor in Reichweite gefunden",
+      "paired": "Gekoppelt – das Tor lässt sich jetzt steuern."
+    },
+    "error": {
+      "qr_invalid": "Das ist kein Text eines Hörmann-QR-Codes (Version 2 oder 3), oder er ist unvollständig.",
+      "qr_wrong_drive": "Dieser QR-Code gehört zu einem anderen Antrieb.",
+      "pairing_window_closed": "Der Antrieb nimmt keine neue Kopplung an. Bluetooth-Taste am Antrieb drücken (das Symbol muss blinken) und erneut versuchen. Ist er schon mit einer anderen App oder HA gekoppelt, ist vorher ein Bluetooth-Reset nötig (Menü 19, Parameter 02).",
+      "registration_rejected": "Der Antrieb hat die Kopplung abgelehnt: {error}",
+      "disconnected": "Die Verbindung ist beim Koppeln abgebrochen: {error} Bitte erneut versuchen; falls der Antrieb trotzdem gekoppelt hat, schadet das nicht.",
+      "cannot_connect": "Der Antrieb ist nicht erreichbar: {error} Ein Bluetooth-Adapter oder BT-Proxy, der verbinden kann, muss in Reichweite sein.",
+      "unknown": "Koppeln fehlgeschlagen: {error}"
     }
   },
   "entity": {
