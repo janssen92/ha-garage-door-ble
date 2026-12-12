@@ -1,6 +1,10 @@
 {
   "domain": "garage_door_ble",
   "name": "Garage Door BLE",
+  "after_dependencies": [
+    "frontend",
+    "http"
+  ],
   "bluetooth": [
     {
       "manufacturer_id": 1972

@@ -12,3 +12,4 @@ coverage.xml
 .hoermoles/
 *hoermoles-credentials*.json
 junit.xml
+node_modules/

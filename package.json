@@ -1,0 +1,14 @@
+{
+  "name": "garage-door-ble-frontend",
+  "private": true,
+  "type": "module",
+  "description": "Checks for the bundled Lovelace card (no build step: the card is plain JavaScript)",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-include=custom_components/** tests/frontend/*.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "7.0.2"
+  }
+}
