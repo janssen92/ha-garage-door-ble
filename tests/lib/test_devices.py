@@ -17,12 +17,12 @@ def test_load_device_registry_empty_when_missing(tmp_path):
 
 
 def test_save_and_load_device_info_roundtrip(tmp_path):
-    info = DeviceInfo(device_address="f1:26:af:cc:41:86", product_class=2, product_id=2, product_name="Supramatic E4")
+    info = DeviceInfo(device_address="aa:bb:cc:dd:ee:01", product_class=2, product_id=2, product_name="Supramatic E4")
     save_device_info(info, config_dir=tmp_path)
 
     registry = load_device_registry(config_dir=tmp_path)
-    assert "F1:26:AF:CC:41:86" in registry
-    loaded = registry["F1:26:AF:CC:41:86"]
+    assert "AA:BB:CC:DD:EE:01" in registry
+    loaded = registry["AA:BB:CC:DD:EE:01"]
     assert loaded.product_class == 2
     assert loaded.product_id == 2
     assert loaded.product_name == "Supramatic E4"

@@ -208,7 +208,9 @@ class Door:
         except BaseException as exc:
             # If the drive may have acted on it, it stays "in flight" until the run
             # shows or START_CONFIRM_TIMEOUT passes - so a quick retry is rejected.
-            if not getattr(exc.__cause__, "outcome_unknown", False) and self._is_current(command, start):
+            # A cancelled call may have been cut off after the impulse went out.
+            maybe_sent = isinstance(exc, asyncio.CancelledError) or getattr(exc.__cause__, "outcome_unknown", False)
+            if not maybe_sent and self._is_current(command, start):
                 self._command = None
             raise
         finally:

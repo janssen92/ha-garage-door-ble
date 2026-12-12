@@ -252,6 +252,25 @@ def test_parsed_signed_notification_too_short_raises():
         p.ParsedSignedNotification.parse(b"\x00" * 5)
 
 
+@pytest.mark.parametrize(
+    ("notif_type", "rest"),
+    [
+        (p.NOTIF_ROOT_KEY, struct.pack("<H", 42) + bytes(31)),  # root key one byte short
+        (p.NOTIF_PROPERTIES_LIST, bytes([2, 5]) + struct.pack("<h", 1)),  # second entry missing
+        (p.NOTIF_PROPERTIES_LIST_END, bytes([1, 5, 0])),
+        (p.NOTIF_LOG, bytes([0, 9, 1])),  # timestamp cut off
+        (p.NOTIF_LOG_END, bytes([4, 9]) + struct.pack("<I", 1) + b"\x01"),  # data shorter than announced
+        (p.NOTIF_SERVICE_DATA, bytes([1]) + struct.pack("<I", 43)),  # service type missing
+        (p.NOTIF_SERVICE_DATA_END, bytes([2]) + struct.pack("<I", 43) + bytes([1])),
+    ],
+)
+def test_parsed_signed_notification_truncated_raises_value_error(notif_type: int, rest: bytes) -> None:
+    """A garbled notification must be dropped (ValueError), not escape as
+    IndexError/struct.error from the notify callback."""
+    with pytest.raises(ValueError, match="truncated"):
+        p.ParsedSignedNotification.parse(_make_signed_payload(bytes(8), notif_type, rest))
+
+
 def test_parsed_signed_notification_enabled_has_no_extras():
     challenge = bytes(range(8))
     payload = _make_signed_payload(challenge, p.NOTIF_ENABLED, b"")

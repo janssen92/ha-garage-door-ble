@@ -22,7 +22,7 @@ from custom_components.garage_door_ble.const import (
     MANUFACTURER_ID,
 )
 
-ADDRESS = "F1:26:AF:CC:41:86"
+ADDRESS = "AA:BB:CC:DD:EE:01"
 OTHER_ADDRESS = "AA:BB:CC:DD:EE:FF"
 SERIAL = 302626026414510307
 ROOT_KEY = bytes(range(32))

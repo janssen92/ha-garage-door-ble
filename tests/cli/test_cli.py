@@ -65,7 +65,7 @@ def test_menu_group_or_exit_unknown_menu_number_exits():
 
 
 def test_resolve_menu_table_success(tmp_path):
-    creds = Credentials(device_address="F1:26:AF:CC:41:86", root_id=1, root_key=b"\x00" * 32)
+    creds = Credentials(device_address="AA:BB:CC:DD:EE:01", root_id=1, root_key=b"\x00" * 32)
     devices.save_device_info(
         devices.DeviceInfo(device_address=creds.device_address, product_class=2, product_id=2),
         config_dir=tmp_path,

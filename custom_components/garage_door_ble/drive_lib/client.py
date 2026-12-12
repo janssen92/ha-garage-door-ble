@@ -295,6 +295,8 @@ class DriveClient:
             outcome_unknown=True,
         )
         root = answers[-1]
+        if root.root_id is None or root.root_key_wire is None:  # pragma: no cover - parse() drops those
+            raise NoAcknowledgement("registering (the root key was incomplete)", outcome_unknown=True)
         return Credentials(
             device_address=device_address,
             root_id=root.root_id,
