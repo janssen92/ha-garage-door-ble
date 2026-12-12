@@ -11,12 +11,10 @@ from typing import Any
 
 import probatio
 from homeassistant.components.bluetooth import BluetoothServiceInfoBleak, async_discovered_service_info
-from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlowWithReload
+from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_ADDRESS
-from homeassistant.core import callback
 
 from .const import (
-    CONF_DISCRETE_OPEN_CLOSE,
     CONF_PRODUCT_CLASS,
     CONF_PRODUCT_ID,
     CONF_PRODUCT_NAME,
@@ -52,11 +50,6 @@ class HoermannConfigFlow(ConfigFlow, domain=DOMAIN):
         self._address: str | None = None
         self._info: AdvertisementInfo | None = None
         self._discovered: dict[str, BluetoothServiceInfoBleak] = {}
-
-    @staticmethod
-    @callback
-    def async_get_options_flow(config_entry: ConfigEntry) -> HoermannOptionsFlow:
-        return HoermannOptionsFlow()
 
     # --- finding the drive -------------------------------------------------
 
@@ -108,16 +101,3 @@ class HoermannConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def _async_finish(self) -> ConfigFlowResult:
         return self.async_create_entry(title=self._default_title(), data=_product_data(self._info))
-
-
-class HoermannOptionsFlow(OptionsFlowWithReload):
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if user_input is not None:
-            return self.async_create_entry(data=user_input)
-        return self.async_show_form(
-            step_id="init",
-            data_schema=self.add_suggested_values_to_schema(
-                probatio.Schema({probatio.Required(CONF_DISCRETE_OPEN_CLOSE, default=False): bool}),
-                self.config_entry.options,
-            ),
-        )

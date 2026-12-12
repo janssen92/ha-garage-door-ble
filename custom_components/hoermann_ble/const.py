@@ -16,9 +16,6 @@ CONF_PRODUCT_ID: Final = "product_id"
 CONF_PRODUCT_NAME: Final = "product_name"
 CONF_SERIAL_NO: Final = "serial_no"
 
-# Options
-CONF_DISCRETE_OPEN_CLOSE: Final = "discrete_open_close"
-
 # The short "status" advertisement packet (moving, low battery, ...) is mostly
 # sent around activity - an idle drive keeps sending only the long packet. A
 # status flag older than this is not trusted for the moving state any more.
@@ -27,13 +24,34 @@ STATUS_PACKET_TTL: Final = 30.0
 # changed within this many seconds.
 POSITION_SETTLE_TIME: Final = 10.0
 
-# Channel numbers, see hoermann_ble.GATE_ACTIONS.
-CHANNEL_IMPULSE: Final = 1
-CHANNEL_LIGHT: Final = 2
-CHANNEL_PARTIAL: Final = 3
+# Channel numbers, verified live on a SupraMatic 4 (docs/hoermann-ble.md).
+# Channel 6 is rejected by that drive (it drops the link) and not used.
+CHANNEL_IMPULSE: Final = 1  # only used to stop a running door, see door.py
+CHANNEL_LIGHT: Final = 2  # toggles
+CHANNEL_VENTILATION: Final = 3  # partial opening = ventilation position
 CHANNEL_OPEN: Final = 4
 CHANNEL_CLOSE: Final = 5
-CHANNEL_VENTILATION: Final = 6
+
+# After a command has been sent, the door's position must change within this
+# many seconds, otherwise the command counts as not carried out.
+START_CONFIRM_TIMEOUT: Final = 10.0
+# A stop waits at most this long for the run to be confirmed, then it is dropped.
+STOP_CONFIRM_TIMEOUT: Final = 10.0
+# Right before the impulse goes out, the door must still run: its position
+# changed within this many seconds ...
+STOP_FRESH_POSITION: Final = 3.0
+# ... and is not this close (in %) to the end it runs towards - an impulse that
+# arrives after the door has reached it would start the door again.
+STOP_END_MARGIN: Final = 5.0
+# After a stop has been sent, further stops are ignored this long: a late
+# advertisement of the last position must not count as the door running on.
+STOP_LOCKOUT: Final = 5.0
+# Where channel 3 (ventilation) takes the door, as reported by the advertisement.
+VENTILATION_POSITION: Final = 11.0
+# Seconds the drive keeps its light on after a run until menu 26 has been read
+# (the value our SupraMatic 4 had: 60 s).
+DEFAULT_AFTERGLOW: Final = 60.0
+MENU_AFTERGLOW: Final = 26  # read from the drive after the first run
 
 # Seconds for connect + challenge + command; the drive itself drops the link
 # shortly after the command anyway.

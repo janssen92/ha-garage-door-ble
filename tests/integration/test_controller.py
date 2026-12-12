@@ -1,4 +1,4 @@
-"""Control plane against a fake GATT client - no real Bluetooth."""
+"""Control plane against the simulated drive - no real Bluetooth."""
 
 from __future__ import annotations
 
@@ -9,75 +9,71 @@ import pytest
 from bleak.exc import BleakError
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from sim_drive import SimDrive
 
 from custom_components.hoermann_ble.controller import DriveController
-from custom_components.hoermann_ble.hoermann_lib import BC_TX, Credentials
+from custom_components.hoermann_ble.hoermann_lib import DriveDisconnected
 
-from .conftest import ADDRESS, ROOT_KEY
-
-# A Signed ENABLED-style notification is not needed: without one the client
-# signs with a zero challenge, which is all this test needs to see the frame go out.
-
-
-class FakeClient:
-    def __init__(self) -> None:
-        self.is_connected = True
-        self.mtu_size = 23
-        self.writes: list[bytes] = []
-        self.disconnected = False
-
-    async def write_gatt_char(self, char: str, data: bytes, response: bool = False) -> None:
-        assert char == BC_TX
-        assert response is False
-        self.writes.append(bytes(data))
-
-    async def start_notify(self, char, callback) -> None:
-        pass
-
-    async def stop_notify(self, char) -> None:
-        pass
-
-    async def disconnect(self) -> None:
-        self.disconnected = True
+from .conftest import ADDRESS
 
 
 @pytest.fixture
-def controller(hass: HomeAssistant) -> DriveController:
-    return DriveController(hass, Credentials(device_address=ADDRESS, root_id=7, root_key=ROOT_KEY), "Garage")
+def drive() -> SimDrive:
+    return SimDrive()
+
+
+@pytest.fixture
+def controller(hass: HomeAssistant, drive: SimDrive) -> DriveController:
+    return DriveController(hass, drive.paired(ADDRESS), "Garage")
 
 
 @pytest.fixture(autouse=True)
 def fast():
-    """Skip the waits for a challenge and for the flush."""
+    """Skip the wait for the flush."""
     real_sleep = asyncio.sleep
 
     async def no_sleep(delay, *args):
         await real_sleep(0)
 
-    with (
-        patch(
-            "custom_components.hoermann_ble.hoermann_lib.client.HoermannClient.wait_for_any_notification",
-            side_effect=TimeoutError,
-        ),
-        patch("custom_components.hoermann_ble.controller.asyncio.sleep", no_sleep),
-    ):
+    with patch("custom_components.hoermann_ble.controller.asyncio.sleep", no_sleep):
         yield
 
 
-async def test_sends_chunked_frame_and_disconnects(hass: HomeAssistant, controller: DriveController) -> None:
-    client = FakeClient()
+async def test_sends_the_channel_and_disconnects(
+    hass: HomeAssistant, controller: DriveController, drive: SimDrive
+) -> None:
     with (
         patch(
             "custom_components.hoermann_ble.controller.bluetooth.async_ble_device_from_address",
             return_value=MagicMock(),
         ),
-        patch("custom_components.hoermann_ble.controller.establish_connection", return_value=client) as connect,
+        patch(
+            "custom_components.hoermann_ble.controller.establish_connection",
+            side_effect=lambda *a, **k: drive.bleak_client(),
+        ) as connect,
     ):
-        await controller.async_send_channel(1)
-    connect.assert_awaited_once()
-    assert len(client.writes) >= 2
-    assert all(len(chunk) <= 20 for chunk in client.writes)
-    assert client.disconnected
+        await controller.async_send_channel(4)
+        await controller.async_send_channel(5)
+    assert connect.await_count == 2
+    assert drive.received_channels == [4, 5]
+    assert drive.rejected == []
+    assert not drive.is_connected
+
+
+async def test_nothing_is_sent_if_no_longer_wanted(
+    hass: HomeAssistant, controller: DriveController, drive: SimDrive
+) -> None:
+    """Asked after connecting, right before the command would go out."""
+    with (
+        patch(
+            "custom_components.hoermann_ble.controller.bluetooth.async_ble_device_from_address",
+            return_value=MagicMock(),
+        ),
+        patch("custom_components.hoermann_ble.controller.establish_connection", return_value=drive.bleak_client()),
+    ):
+        assert await controller.async_send_channel(1, lambda: False) is False
+    assert drive.received_channels == []
+    assert not drive.is_connected
 
 
 async def test_no_connectable_path(hass: HomeAssistant, controller: DriveController) -> None:
@@ -101,3 +97,32 @@ async def test_connection_failure(hass: HomeAssistant, controller: DriveControll
         await controller.async_send_channel(1)
     assert err.value.translation_key == "command_failed"
     assert err.value.translation_placeholders["error"] == "out of range"
+
+
+async def test_drive_disconnects_mid_command(hass: HomeAssistant, controller: DriveController, drive: SimDrive) -> None:
+    drive.drop_after_chunks = 1
+    with (
+        patch(
+            "custom_components.hoermann_ble.controller.bluetooth.async_ble_device_from_address",
+            return_value=MagicMock(),
+        ),
+        patch("custom_components.hoermann_ble.controller.establish_connection", return_value=drive.bleak_client()),
+        pytest.raises(HomeAssistantError) as err,
+    ):
+        await controller.async_send_channel(1)
+    assert err.value.translation_key == "command_failed"
+    assert isinstance(err.value.__cause__, DriveDisconnected)
+    assert drive.received_channels == []
+
+
+async def test_reads_properties(hass: HomeAssistant, controller: DriveController, drive: SimDrive) -> None:
+    drive.properties = {17: 2, 18: 1}
+    with (
+        patch(
+            "custom_components.hoermann_ble.controller.bluetooth.async_ble_device_from_address",
+            return_value=MagicMock(),
+        ),
+        patch("custom_components.hoermann_ble.controller.establish_connection", return_value=drive.bleak_client()),
+    ):
+        assert await controller.async_read_properties([17]) == {17: 2}
+    assert drive.rejected == []

@@ -27,8 +27,10 @@ byte (see EncryptedIO.ReadPackage).
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import hmac
+import re
 import struct
 import time
 from collections.abc import Sequence
@@ -93,15 +95,16 @@ READ_SERVICE_DATA_COMMAND_ID = 0x0042
 # the factory-default open/stop/close toggle), CHANNEL_3 ("partial") and
 # CHANNEL_6 ("ventilation") - the latter two confirmed by driving the door from
 # partial to ventilation (advertisement opening dropped to ~4%) and back to
-# partial (~12%), read straight from the advertisement. "light"/"open"/"close"
-# remain only structurally derived from the decompiled defaults table, not yet
-# confirmed against real hardware.
+# partial (~12%), read straight from the advertisement. On a plain SupraMatic 4
+# (class=2, id=1, 2026-12-11) "light", "partial" (= the ventilation position the
+# user sets on that drive, 11%), "open" and "close" are verified live; CHANNEL_6
+# is rejected there (the drive drops the link, nothing moves).
 GATE_ACTIONS = {
     "impulse": 1,  # ChannelCategory.Other - factory default, toggles open/stop/close (verified live)
-    "light": 2,  # ChannelCategory.Light (unverified)
+    "light": 2,  # ChannelCategory.Light - toggles the drive light, verified live
     "partial": 3,  # ChannelCategory.Partial (Teiloeffnung) - verified live
-    "open": 4,  # ChannelCategory.Open (Richtungswahl Tor-AUF) (unverified)
-    "close": 5,  # ChannelCategory.Close (Richtungswahl Tor-ZU) (unverified)
+    "open": 4,  # ChannelCategory.Open (Richtungswahl Tor-AUF) - verified live
+    "close": 5,  # ChannelCategory.Close (Richtungswahl Tor-ZU) - verified live
     "ventilation": 6,  # ChannelCategory.VentilationPosition - not on every model; verified live
 }
 
@@ -114,52 +117,77 @@ SIZE_USER_NAME = 16  # SignedIOConstants.SIZE_USER_NAME
 DEFAULT_REGISTER_USERNAME = "ArnoNym"  # SAL.BlueConnect.IO.Signed.SignedWriter.createCommand, hardcoded
 
 
-def parse_qr_code(text: str) -> tuple[str, bytes]:
-    """Splits the QR code content into the numeric prefix (version/product
-    info/serial no.) and the RSA SubjectPublicKeyInfo DER block (base64-encoded
-    in the QR code)."""
-    text = text.strip()
-    i = 0
-    while i < len(text) and text[i].isdigit():
-        i += 1
-    prefix = text[:i]
-    der = base64.b64decode(text[i:])
-    return prefix, der
+class QrFormatError(ValueError):
+    """The text is not a Hoermann QR text in a layout we know."""
 
 
-def serial_no_from_qr_prefix(prefix: str) -> int | None:
-    """Extracts the serial number from the QR code prefix - determined
-    empirically and verified live against the BLE advertisement of the same
-    device: prefix = 2-digit version + 7 digits
-    (product class/ID, unclear) + 20-digit zero-padded serial number (uint64)
-    + 2 remaining digits. Only verified on ONE device/QR code - other product
-    versions might have a different prefix layout, so this is defensive: it
-    returns None instead of guessing if the length doesn't match exactly.
+class QrSerialMismatch(ValueError):
+    """The QR text belongs to a different drive."""
 
-    AdvertisementInfo.serial_no from the advertisement (advertisement.py)
-    yields the same serial number - this lets a QR code be matched to a
-    scanned device without any connection/registration."""
-    if len(prefix) != 31 or not prefix.isdigit():
-        return None
-    return int(prefix[9:29])
+    def __init__(self, qr_serial_no: int, drive_serial_no: int):
+        super().__init__(f"The QR text belongs to drive {qr_serial_no}, but this is drive {drive_serial_no}.")
+        self.qr_serial_no = qr_serial_no
+        self.drive_serial_no = drive_serial_no
 
 
-def product_class_and_id_from_qr_prefix(prefix: str) -> tuple[int, int] | None:
-    """Extracts (product_class, product_id) from the QR code prefix - see
-    SAL.BlueConnect.API.Devices.Register.RegisterDeviceData.ParseDataForVersion3
-    (only version 3 reproduced here, like serial_no_from_qr_prefix above):
-    offset 2 (2 hex digits) is product_class, offset 4 (2 hex digits) is
-    product_id (e.g. "0302020000..." -> version 3, class=2, id=2 - matches
-    hoermann_lib.advertisement.PRODUCT_TYPE_NAMES/AdvertisementInfo.product_class
-    /product_id for the same device). Returns None for any other version or a
-    malformed prefix rather than guessing - versions 1/2/4 use a different,
-    not yet reproduced layout."""
-    if len(prefix) != 31 or not prefix.isdigit() or prefix[:2] != "03":
-        return None
-    try:
-        return int(prefix[2:4], 16), int(prefix[4:6], 16)
-    except ValueError:
-        return None
+# QR version -> number of digits in front of the base64 public key.
+#   version(2) class(2, hex) id(2, hex) unknown(3) serial(20, zero-padded uint64) [v3 only: unknown(2)]
+# Both layouts verified against real Supramatic drives: the serial equals the one
+# in the advertisement (AdvertisementInfo.serial_no), class/id equal the
+# advertised product. Other versions use layouts not reproduced here.
+_QR_PREFIX_LENGTH = {2: 29, 3: 31}
+_QR_SERIAL = slice(9, 29)
+
+
+@dataclass(frozen=True)
+class QrText:
+    """Decoded content of the QR code on the drive's nameplate."""
+
+    version: int
+    product_class: int
+    product_id: int
+    serial_no: int
+    public_key_der: bytes
+    prefix: str
+
+    @classmethod
+    def parse(cls, text: str) -> QrText:
+        """Raises QrFormatError. The message never quotes the text itself."""
+        text = "".join(text.split())
+        match = re.match(r"[0-9]+", text)
+        if match is None:
+            raise QrFormatError("Not a Hoermann QR text: it must start with digits.")
+        prefix = match.group()
+        version = int(prefix[:2])
+        expected = _QR_PREFIX_LENGTH.get(version)
+        if expected is None:
+            raise QrFormatError(f"QR version {version} is not supported (known: 2 and 3).")
+        if len(prefix) != expected:
+            raise QrFormatError(
+                f"A version {version} QR text starts with {expected} digits, found {len(prefix)} - incomplete?"
+            )
+        try:
+            der = base64.b64decode(text[len(prefix) :], validate=True)
+        except binascii.Error as exc:
+            raise QrFormatError("The public key in the QR text is damaged or incomplete.") from exc
+        # The DER header states the length, so a cut-off key is caught here
+        # instead of as an obscure crypto error during pairing.
+        if len(der) < 4 or der[:2] != b"\x30\x82" or int.from_bytes(der[2:4]) + 4 != len(der):
+            raise QrFormatError("The public key in the QR text is damaged or incomplete.")
+        return cls(
+            version=version,
+            product_class=int(prefix[2:4], 16),
+            product_id=int(prefix[4:6], 16),
+            serial_no=int(prefix[_QR_SERIAL]),
+            public_key_der=der,
+            prefix=prefix,
+        )
+
+    def ensure_matches(self, drive_serial_no: int) -> None:
+        """Raises QrSerialMismatch unless this QR text belongs to the drive with
+        the given serial number (see AdvertisementInfo.serial_no)."""
+        if self.serial_no != drive_serial_no:
+            raise QrSerialMismatch(self.serial_no, drive_serial_no)
 
 
 def xor_bytes(a: bytes, b: bytes) -> bytes:

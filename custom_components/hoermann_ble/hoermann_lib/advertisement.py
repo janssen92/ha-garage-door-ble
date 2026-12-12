@@ -67,12 +67,19 @@ def _bit(b: int, position: int) -> bool:
     return (b & (1 << (position - 1))) != 0
 
 
+def _latest_per_length(payloads: list[bytes]) -> list[bytes]:
+    """The drive alternates between a short and a long packet. If a status flag or
+    the position changes during a scan there is more than one version of either;
+    only the last one counts (`payloads` is in the order they were last seen)."""
+    return list({len(p): p for p in payloads}.values())
+
+
 def combine_manufacturer_payloads(payloads: list[bytes]) -> bytes:
     """2-byte company ID (LE) + the payloads seen, shortest first - see module
     docstring. With only one payload seen, only that one is used; the length
     then usually isn't enough for the full parser (>=17 bytes needed, see
     AdvertisementInfo.parse_error)."""
-    ordered = sorted(set(payloads), key=len)
+    ordered = sorted(_latest_per_length(payloads), key=len)
     return COMPANY_ID.to_bytes(2, "little") + b"".join(ordered)
 
 
@@ -125,7 +132,7 @@ class AdvertisementInfo:
         info = cls(address=address, rssi=rssi, raw_manufacturer_data=[p.hex() for p in payloads])
         if not payloads:
             return info
-        distinct = list({p for p in payloads})
+        distinct = _latest_per_length(payloads)
         try:
             if len(distinct) >= 2:
                 info._parse(combine_manufacturer_payloads(distinct))
@@ -215,6 +222,6 @@ class AdvertisementInfo:
 
         # BLEAdvertisementData.ParseData: the serial number follows as a uint64 LE
         # from position 17 (4+13) onward - verified live against the QR code prefix
-        # of the same device (see protocol.serial_no_from_qr_prefix).
+        # of the same device (see protocol.QrText).
         if len(data) >= 25:
             self.serial_no = struct.unpack_from("<Q", data, 17)[0]

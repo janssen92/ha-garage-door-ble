@@ -6,9 +6,8 @@ automatically look up the matching QR code by BLE address (see
 discovery.find_qr_for_address), instead of passing --qr-file every time.
 
 Format: qr_codes.txt, one QR code content per line. When saving, entries are
-deduplicated by the embedded serial number (protocol.serial_no_from_qr_prefix) -
-saving the same device again replaces the existing line instead of duplicating
-it. QR codes without a recognizable serial number are simply appended.
+deduplicated by the embedded serial number (protocol.QrText) - saving the same
+device again replaces the existing line instead of duplicating it.
 """
 
 from __future__ import annotations
@@ -16,7 +15,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .config import resolve_config_dir
-from .protocol import parse_qr_code, serial_no_from_qr_prefix
+from .protocol import QrFormatError, QrText
 
 
 def default_qr_store_path(config_dir: str | Path | None = None) -> Path:
@@ -33,36 +32,27 @@ def load_known_qrs(config_dir: str | Path | None = None) -> list[str]:
 
 
 def known_qr_serial_map(config_dir: str | Path | None = None) -> dict[int, str]:
-    """Serial number -> QR code content, for all entries with a recognizable
-    prefix format. Entries without a decodable serial number are skipped."""
+    """Serial number -> QR code content. Lines that aren't valid QR texts are skipped."""
     result: dict[int, str] = {}
     for content in load_known_qrs(config_dir):
         try:
-            prefix, _ = parse_qr_code(content)
-        except Exception:
+            result[QrText.parse(content).serial_no] = content
+        except QrFormatError:
             continue
-        serial_no = serial_no_from_qr_prefix(prefix)
-        if serial_no is not None:
-            result[serial_no] = content
     return result
 
 
 def save_qr(content: str, config_dir: str | Path | None = None) -> Path:
-    """Validates the QR code content (raises on an invalid format) and appends
-    it to the list of known QR codes. If a QR code with the same serial number
-    is already saved, it is replaced instead of duplicated. Returns the path
-    used."""
+    """Validates the QR code content (raises QrFormatError) and adds it to the
+    known QR codes, replacing an entry for the same serial number. Returns the
+    path used."""
     content = content.strip()
-    prefix, _ = parse_qr_code(content)  # raises on malformed content
-    new_serial = serial_no_from_qr_prefix(prefix)
-
-    entries = load_known_qrs(config_dir)
-    if new_serial is not None:
-        entries = [e for e in entries if serial_no_from_qr_prefix(parse_qr_code(e)[0]) != new_serial]
-    entries.append(content)
+    entries = known_qr_serial_map(config_dir)
+    entries[QrText.parse(content).serial_no] = content
 
     target = default_qr_store_path(config_dir)
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    target.write_text("\n".join(entries) + "\n")
+    target.touch(mode=0o600)
     target.chmod(0o600)
+    target.write_text("\n".join(entries.values()) + "\n")
     return target

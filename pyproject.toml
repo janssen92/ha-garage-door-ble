@@ -9,6 +9,8 @@ dependencies = []
 [dependency-groups]
 dev = [
     "bleak>=0.21",
+    # CLI over the ESPHome BT proxy (cli/hoermann_ble_cli/radio.py)
+    "bleak-esphome>=4.1",
     "cryptography>=42",
     "pytest-homeassistant-custom-component==0.13.374",
     # requirements of the usb integration, which bluetooth depends on
@@ -19,6 +21,8 @@ dev = [
 
 [tool.uv]
 package = false
+# HA and aioesphomeapi pin conflicting cryptography versions on macOS/x86_64
+environments = ["sys_platform == 'linux'"]
 
 [tool.ruff]
 line-length = 120

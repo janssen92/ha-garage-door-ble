@@ -70,6 +70,11 @@ class HoermannCoordinator(PassiveBluetoothDataUpdateCoordinator):
         return self.info.opening_progress_percent if self.info else None
 
     @property
+    def position_time(self) -> float:
+        """time.monotonic() of the last position change, 0 if none seen yet."""
+        return self._position_time
+
+    @property
     def status_fresh(self) -> bool:
         return self._short_packet is not None and time.monotonic() - self._short_packet_time < STATUS_PACKET_TTL
 
@@ -137,10 +142,11 @@ class HoermannCoordinator(PassiveBluetoothDataUpdateCoordinator):
 
         position = info.opening_progress_percent
         if position is not None and position != self._position:
+            # The first position seen is no change: the door does not count as moving.
             if self._position is not None:
                 self.direction = 1 if position > self._position else -1
+                self._position_time = time.monotonic()
             self._position = position
-            self._position_time = time.monotonic()
 
         if info.product_class is not None and info.product_class != self.product_class:
             self.product_class = info.product_class

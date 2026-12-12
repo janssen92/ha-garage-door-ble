@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
 import struct
@@ -10,68 +9,68 @@ import struct
 import pytest
 
 from custom_components.hoermann_ble.hoermann_lib import protocol as p
+from custom_components.hoermann_ble.hoermann_lib.advertisement import AdvertisementInfo
 
-# --- QR code prefix parsing --------------------------------------------------
+from .qr_texts import PREFIX_V2, PREFIX_V3, SERIAL_V2, SERIAL_V3, fake_der, qr_text
 
-
-def test_parse_qr_code_splits_prefix_and_der():
-    der_bytes = b"some-der-bytes"
-    text = "0302020000030262602641451030700" + base64.b64encode(der_bytes).decode()
-    prefix, der = p.parse_qr_code(text)
-    assert prefix == "0302020000030262602641451030700"
-    assert der == der_bytes
+# --- QR text ------------------------------------------------------------------
 
 
-def test_parse_qr_code_strips_whitespace():
-    der_bytes = b"xyz"
-    text = "  123" + base64.b64encode(der_bytes).decode() + "\n"
-    prefix, der = p.parse_qr_code(text)
-    assert prefix == "123"
-    assert der == der_bytes
+def test_qr_text_version_2():
+    qr = p.QrText.parse(qr_text(PREFIX_V2))
+    assert len(qr.prefix) == 29
+    assert (qr.version, qr.product_class, qr.product_id) == (2, 2, 1)
+    assert qr.serial_no == SERIAL_V2
+    assert qr.public_key_der == fake_der()
 
 
-def test_serial_no_from_qr_prefix_valid():
-    # 31 digits: 2 version + 7 + 20-digit serial + 2 - matches the real device's prefix
-    prefix = "0302020000030262602641451030700"[:31]
-    assert p.serial_no_from_qr_prefix(prefix) == int(prefix[9:29])
+def test_qr_text_version_3():
+    qr = p.QrText.parse(qr_text(PREFIX_V3))
+    assert len(qr.prefix) == 31
+    assert (qr.version, qr.product_class, qr.product_id) == (3, 2, 2)
+    assert qr.serial_no == SERIAL_V3
+    assert qr.public_key_der == fake_der()
 
 
-@pytest.mark.parametrize(
-    "prefix",
-    [
-        "123",  # too short
-        "1" * 32,  # too long
-        "a" * 31,  # not all digits
-    ],
-)
-def test_serial_no_from_qr_prefix_invalid_returns_none(prefix):
-    assert p.serial_no_from_qr_prefix(prefix) is None
+def test_qr_text_product_is_hex():
+    qr = p.QrText.parse(qr_text("022345000" + "0" * 20))
+    assert (qr.product_class, qr.product_id) == (0x23, 0x45)
 
 
-def test_product_class_and_id_from_qr_prefix_version3():
-    # "03" version, "02" class, "02" id (hex digits) - matches the live-tested device
-    prefix = "0302020000030262602641451030700"
-    assert p.product_class_and_id_from_qr_prefix(prefix) == (2, 2)
-
-
-def test_product_class_and_id_from_qr_prefix_hex_digits():
-    # the whole prefix must be decimal digits (checked via .isdigit()), so only
-    # digit-only substrings ever reach the hex parse - "23" -> 0x23 = 35, "45" -> 0x45 = 69
-    prefix = "03" + "23" + "45" + "0" * 25
-    assert len(prefix) == 31
-    assert p.product_class_and_id_from_qr_prefix(prefix) == (0x23, 0x45)
+def test_qr_text_ignores_whitespace():
+    text = qr_text(PREFIX_V2)
+    assert p.QrText.parse(f"  {text[:40]}\n{text[40:]}\r\n") == p.QrText.parse(text)
 
 
 @pytest.mark.parametrize(
-    "prefix",
+    ("text", "message"),
     [
-        "0102020000030262602641451030700",  # wrong version
-        "123",  # too short
-        "a" * 31,  # not digits
+        ("", "must start with digits"),
+        ("https://example.com", "must start with digits"),
+        (qr_text("01" + PREFIX_V2[2:]), "version 1 is not supported"),
+        (qr_text(PREFIX_V2[:-1]), "starts with 29 digits, found 28"),
+        (qr_text(PREFIX_V3 + "0"), "starts with 31 digits, found 32"),
+        (PREFIX_V2, "damaged or incomplete"),
+        (PREFIX_V2 + "MII!", "damaged or incomplete"),
+        (qr_text(PREFIX_V2)[:-4], "damaged or incomplete"),  # cut off, still valid base64
+        (qr_text(PREFIX_V2, b"plain"), "damaged or incomplete"),
     ],
 )
-def test_product_class_and_id_from_qr_prefix_invalid_returns_none(prefix):
-    assert p.product_class_and_id_from_qr_prefix(prefix) is None
+def test_qr_text_format_errors(text, message):
+    with pytest.raises(p.QrFormatError, match=message) as err:
+        p.QrText.parse(text)
+    assert str(SERIAL_V2) not in str(err.value)
+
+
+@pytest.mark.parametrize(("prefix", "serial"), [(PREFIX_V2, SERIAL_V2), (PREFIX_V3, SERIAL_V3)])
+def test_qr_text_matches_the_serial_of_the_long_advertisement_packet(prefix, serial):
+    long_packet = bytes(9) + serial.to_bytes(8, "little")
+    drive = AdvertisementInfo.from_scan("AA:BB:CC:DD:EE:FF", -60, [long_packet])
+    qr = p.QrText.parse(qr_text(prefix))
+    qr.ensure_matches(drive.serial_no)
+    with pytest.raises(p.QrSerialMismatch) as err:
+        qr.ensure_matches(drive.serial_no + 1)
+    assert err.value.drive_serial_no == serial + 1
 
 
 # --- basic byte helpers -------------------------------------------------------

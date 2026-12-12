@@ -13,6 +13,8 @@ plaintext secret.
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -76,8 +78,6 @@ class Credentials:
         the resolved config_dir is used (see config.py). Returns the path
         actually used."""
         target = Path(path) if path is not None else default_credentials_path(self.device_address, config_dir)
-        target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-
         payload = {
             "device_address": self.device_address,
             "root_id": self.root_id,
@@ -85,6 +85,31 @@ class Credentials:
             "qr_prefix": self.qr_prefix,
             "created_unix": self.created_unix or int(time.time()),
         }
-        target.write_text(json.dumps(payload, indent=2))
-        target.chmod(0o600)
+        _write_private(target, json.dumps(payload, indent=2))
         return target
+
+
+def _write_private(target: Path, content: str) -> None:
+    """0600 from the start, and all or nothing: an existing file stays untouched
+    until the new one is safely on disk."""
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as file:
+            file.write(content)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(tmp, target)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def ensure_storable(target: Path) -> None:
+    """Raises OSError if save(target) would fail. The drive hands its key out only
+    once, so this has to be known before the registration."""
+    if target.is_dir():
+        raise IsADirectoryError(f"{target} is a directory")
+    probe = target.with_name(f".{target.name}.probe")
+    _write_private(probe, " " * 4096)
+    probe.unlink()

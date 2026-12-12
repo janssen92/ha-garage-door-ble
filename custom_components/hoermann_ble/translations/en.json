@@ -17,18 +17,6 @@
       "no_devices_found": "No devices found on the network"
     }
   },
-  "options": {
-    "step": {
-      "init": {
-        "data": {
-          "discrete_open_close": "Use direction commands (channels 4/5) for open/close (unverified)"
-        },
-        "data_description": {
-          "discrete_open_close": "By default open, close and stop send the verified impulse channel. The direction channels 4/5 are reverse-engineered but not verified on real hardware."
-        }
-      }
-    }
-  },
   "entity": {
     "binary_sensor": {
       "moving": {
@@ -54,22 +42,18 @@
       }
     },
     "button": {
-      "impulse": {
-        "name": "Impulse"
-      },
-      "partial": {
-        "name": "Partial opening"
-      },
       "ventilation": {
         "name": "Ventilation position"
-      },
-      "light": {
-        "name": "Light (unverified)"
       }
     },
     "sensor": {
       "position": {
         "name": "Position"
+      }
+    },
+    "light": {
+      "light": {
+        "name": "Light"
       }
     }
   },
@@ -79,6 +63,15 @@
     },
     "command_failed": {
       "message": "Sending the command to {address} failed: {error}"
+    },
+    "door_moving": {
+      "message": "The door is moving - only stop is possible now."
+    },
+    "state_unknown": {
+      "message": "The door's state is not known yet (no advertisement received). Try again in a moment."
+    },
+    "not_started": {
+      "message": "The command was sent, but the door did not start moving."
     }
   }
 }

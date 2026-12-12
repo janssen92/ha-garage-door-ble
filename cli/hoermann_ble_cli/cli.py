@@ -16,6 +16,7 @@ serial number shared between the QR code and the BLE advertisement:
 
 Examples (Repo-Wurzel, nach `uv sync`; `uv run python -m hoermann_ble_cli`):
   uv run python -m hoermann_ble_cli scan
+  HOERMANN_PROXY_KEY=... uv run python -m hoermann_ble_cli --proxy <HOST> scan
 
   uv run python -m hoermann_ble_cli register --address F1:26:AF:CC:41:86
 
@@ -31,20 +32,31 @@ import argparse
 import asyncio
 import sys
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from bleak.exc import BleakError
 
 from hoermann_lib import (
     GATE_ACTIONS,
     LOG_TAG_NAMES,
     SERVICE_TYPE_IS_TIMESTAMP,
     SERVICE_TYPE_NAMES,
+    AdvertisementInfo,
     Credentials,
     DeviceInfo,
+    DriveDisconnected,
     DriveMenuTable,
+    DriveUnreachable,
     HoermannClient,
-    PropertiesRejected,
-    RegistrationTimeout,
+    HoermannError,
+    NoAcknowledgement,
+    PairingWindowClosed,
+    QrFormatError,
+    QrSerialMismatch,
+    QrText,
     default_credentials_path,
-    find_qr_for_address,
     get_device_info,
     known_qr_serial_map,
     list_device_infos,
@@ -52,16 +64,16 @@ from hoermann_lib import (
     menu_setting_for_wire_group,
     menu_table_for_product,
     parse_log_fields,
-    product_class_and_id_from_qr_prefix,
     save_device_info,
     save_qr,
     scan_devices,
-    serial_no_from_qr_prefix,
     wire_group_for_menu_number,
 )
 from hoermann_lib.advertisement import PRODUCT_TYPE_NAMES
-from hoermann_lib.ble_transport import BleakTransport
-from hoermann_lib.protocol import parse_qr_code
+from hoermann_lib.credentials import ensure_storable
+from hoermann_lib.errors import HCI_CONNECTION_TIMEOUT
+
+from .radio import ENV_VAR_PROXY_HOST, ENV_VAR_PROXY_KEY, ProxyError, Radio, open_radio
 
 
 def log(msg: str) -> None:
@@ -74,11 +86,31 @@ def log(msg: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", file=sys.stderr)
 
 
+def _open_radio(args):
+    return open_radio(args.proxy, args.adapter, log)
+
+
+@asynccontextmanager
+async def _connected(radio: Radio, address: str) -> AsyncIterator[HoermannClient]:
+    """A connected client that already has the drive's challenge."""
+    log(f"Connecting to {address}...")
+    async with HoermannClient(await radio.transport(address), on_log=log) as client:
+        log("Connected, waiting for the initial notification (challenge)...")
+        await client.wait_for_any_notification(timeout=10.0)
+        yield client
+
+
 async def cmd_scan(args) -> None:
     known = known_qr_serial_map(config_dir=args.config_dir)
 
     log(f"Scanning for {args.timeout:.0f}s for Hoermann BlueSecur drives...")
-    devices = await scan_devices(timeout=args.timeout, adapter=args.adapter, config_dir=args.config_dir)
+    async with _open_radio(args) as radio:
+        devices = await scan_devices(
+            timeout=args.timeout,
+            adapter=args.adapter,
+            config_dir=args.config_dir,
+            scanner_factory=radio.scanner_factory,
+        )
     if not devices:
         print("No devices found.")
         return
@@ -123,62 +155,88 @@ async def cmd_save_qr(args) -> None:
     log(f"QR code saved to {saved_path}")
 
 
-async def cmd_register(args) -> None:
+async def _find_drive(args, radio: Radio) -> AdvertisementInfo:
+    log(f"Looking for {args.address} (scanning for {args.timeout:.0f}s)...")
+    devices = await scan_devices(
+        timeout=args.timeout, adapter=args.adapter, config_dir=args.config_dir, scanner_factory=radio.scanner_factory
+    )
+    for info in devices:
+        if info.address.upper() == args.address.upper():
+            return info
+    raise DriveUnreachable(f"{args.address} not found - out of range?")
+
+
+def _qr_for_drive(args, drive: AdvertisementInfo) -> str:
+    """The QR text to register with, checked against the drive's serial number."""
     if args.qr_file:
-        with open(args.qr_file) as f:
-            qr_text = f.read()
-    else:
-        log(
-            f"No --qr-file given, looking for a matching saved QR code for {args.address} "
-            f"(scanning for up to {args.timeout:.0f}s)..."
-        )
-        qr_text = await find_qr_for_address(
-            args.address, timeout=args.timeout, adapter=args.adapter, config_dir=args.config_dir
-        )
-        if qr_text is None:
-            raise SystemExit(
-                f"No saved QR code matches {args.address} (or the device wasn't found) - "
-                "run 'save-qr' first or pass --qr-file."
-            )
+        qr_text = Path(args.qr_file).read_text()
+        qr = QrText.parse(qr_text)
+        if drive.serial_no is None:
+            log("WARNING: the drive's serial number wasn't seen, can't check whether the QR text belongs to it.")
+        else:
+            qr.ensure_matches(drive.serial_no)
+        return qr_text
+    qr_text = known_qr_serial_map(config_dir=args.config_dir).get(drive.serial_no)
+    if qr_text is None:
+        raise SystemExit(f"No saved QR code matches {args.address} - run 'save-qr' first or pass --qr-file.")
+    return qr_text
 
-    async with HoermannClient(BleakTransport(args.address, adapter=args.adapter, on_log=log), on_log=log) as client:
-        log(f"Connected to {args.address}, waiting for the first notification...")
-        try:
-            await client.wait_for_any_notification(timeout=10.0)
-        except TimeoutError:
-            log("WARNING: no initial notification received, continuing anyway")
 
-        log("Sending registration (SET_REGISTER_KEY)...")
-        try:
-            credentials = await client.register(qr_text, args.address)
-        except RegistrationTimeout as exc:
-            log(f"ERROR: {exc}")
-            raise SystemExit(1)
+def _prepare_key_path(args) -> Path:
+    """Everything that could keep us from storing the key must fail before the
+    registration: the drive hands the key out only once."""
+    path = Path(args.key_file) if args.key_file else default_credentials_path(args.address, args.config_dir)
+    if path.exists() and not args.force:
+        raise SystemExit(f"There already is a key for this drive: {path} (--force replaces it).")
+    try:
+        ensure_storable(path)
+    except OSError as exc:
+        raise SystemExit(f"Can't store a key at {path}: {exc}") from exc
+    return path
 
-    log(f"RootID = {credentials.root_id}")
-    saved_path = credentials.save(args.key_file, config_dir=args.config_dir)
-    log(f"Saved to {saved_path}")
 
-    prefix, _ = parse_qr_code(qr_text)
-    product_info = product_class_and_id_from_qr_prefix(prefix)
-    if product_info is not None:
-        product_class, product_id = product_info
-        product_name = PRODUCT_TYPE_NAMES.get((product_class, product_id)) or PRODUCT_TYPE_NAMES.get(
-            (product_class, None)
-        )
-        device_info = DeviceInfo(
-            args.address, product_class, product_id, product_name, serial_no_from_qr_prefix(prefix)
-        )
-        devices_path = save_device_info(device_info, config_dir=args.config_dir)
-        log(
-            f"Product type: {product_name or 'unknown'} (class={product_class}, id={product_id}), "
-            f"saved to {devices_path}"
-        )
-    else:
-        log(
-            "Could not determine the product type from the QR code prefix (non-version-3 layout?) - "
-            "run 'scan' near the drive to detect it instead."
-        )
+async def cmd_register(args) -> None:
+    key_path = _prepare_key_path(args)
+
+    async with _open_radio(args) as radio:
+        drive = await _find_drive(args, radio)
+        qr_text = _qr_for_drive(args, drive)
+        if drive.admins_can_be_teached is False:
+            raise PairingWindowClosed
+        if drive.admins_can_be_teached is None:
+            log("The drive didn't advertise whether it accepts a registration, trying anyway.")
+
+        async with _connected(radio, args.address) as client:
+            log("Sending registration...")
+            try:
+                credentials = await client.register(
+                    qr_text, args.address, pairing_window_open=drive.admins_can_be_teached
+                )
+            except (DriveDisconnected, NoAcknowledgement) as exc:
+                if exc.outcome_unknown:
+                    log("The drive may be registered without us having its key. Check 'scan' before trying again.")
+                elif drive.admin_teached:
+                    log(
+                        "The drive already has an admin. It probably takes a new registration only after a "
+                        "Bluetooth reset (menu 19, parameter 02), even though it advertises otherwise."
+                    )
+                raise
+            # Before disconnecting - whatever happens there, the key is safe.
+            saved_path = credentials.save(key_path)
+            log(f"Registered, key saved to {saved_path}")
+
+    qr = QrText.parse(qr_text)
+    product_name = PRODUCT_TYPE_NAMES.get((qr.product_class, qr.product_id)) or PRODUCT_TYPE_NAMES.get(
+        (qr.product_class, None)
+    )
+    devices_path = save_device_info(
+        DeviceInfo(args.address, qr.product_class, qr.product_id, product_name, qr.serial_no),
+        config_dir=args.config_dir,
+    )
+    log(
+        f"Product type: {product_name or 'unknown'} (class={qr.product_class}, id={qr.product_id}), "
+        f"saved to {devices_path}"
+    )
 
 
 def _load_credentials(args) -> Credentials:
@@ -199,21 +257,16 @@ async def cmd_exec(args) -> None:
     address = args.address or credentials.device_address
     channel = GATE_ACTIONS[args.action]
 
-    async with HoermannClient(BleakTransport(address, adapter=args.adapter, on_log=log), on_log=log) as client:
-        log(f"Connected to {address}, waiting for the initial notification (challenge)...")
-        try:
-            await client.wait_for_any_notification(timeout=10.0)
-        except TimeoutError:
-            log("WARNING: no initial notification, challenge may be stale")
-
-        log(f"Sending '{args.action}' (CHANNEL_{channel}, RootID={credentials.root_id})...")
+    async with _open_radio(args) as radio, _connected(radio, address) as client:
+        log(f"Sending '{args.action}' (channel {channel})...")
         await client.open_channel(credentials, channel=channel)
 
-        log("Waiting for a response/status notification...")
-        try:
-            await client.wait_for_any_notification(timeout=5.0)
-        except TimeoutError:
-            pass
+        # The drive doesn't acknowledge a channel command, it just closes the link.
+        # Leaving earlier ourselves could cut off the last chunk.
+        by_drive = await client.wait_for_disconnect(timeout=2.0)
+        if client.disconnect_reason == HCI_CONNECTION_TIMEOUT:
+            raise DriveDisconnected("receiving the command", HCI_CONNECTION_TIMEOUT, outcome_unknown=True)
+        log("Sent, the drive closed the connection." if by_drive else "Sent, the drive kept the connection open.")
 
     log("Done.")
 
@@ -253,13 +306,7 @@ async def cmd_menu_get(args) -> None:
     menu_numbers = [int(n) for n in args.menu_numbers] or None
     menu_groups = [_menu_group_or_exit(table, n) for n in menu_numbers] if menu_numbers else None
 
-    async with HoermannClient(BleakTransport(address, adapter=args.adapter, on_log=log), on_log=log) as client:
-        log(f"Connected to {address}, waiting for the initial notification (challenge)...")
-        try:
-            await client.wait_for_any_notification(timeout=10.0)
-        except TimeoutError:
-            log("WARNING: no initial notification, challenge may be stale")
-
+    async with _open_radio(args) as radio, _connected(radio, address) as client:
         log(f"Reading properties from {table.product_name} (this can take a while for the full table)...")
         values = await client.read_properties(credentials, menu_groups=menu_groups, timeout=20.0)
 
@@ -286,19 +333,9 @@ async def cmd_menu_set(args) -> None:
             raise SystemExit(f"Expected <menu_number>=<value>, got '{item}'")
         settings[_menu_group_or_exit(table, int(menu_str))] = int(value_str)
 
-    async with HoermannClient(BleakTransport(address, adapter=args.adapter, on_log=log), on_log=log) as client:
-        log(f"Connected to {address}, waiting for the initial notification (challenge)...")
-        try:
-            await client.wait_for_any_notification(timeout=10.0)
-        except TimeoutError:
-            log("WARNING: no initial notification, challenge may be stale")
-
+    async with _open_radio(args) as radio, _connected(radio, address) as client:
         log(f"Writing {len(settings)} setting(s) to {table.product_name}...")
-        try:
-            await client.write_properties(credentials, settings, timeout=20.0)
-        except PropertiesRejected as exc:
-            log(f"ERROR: {exc}")
-            raise SystemExit(1)
+        await client.write_properties(credentials, settings, timeout=20.0)
 
     log("Done.")
 
@@ -328,13 +365,7 @@ async def cmd_view_log(args) -> None:
     credentials = _load_credentials(args)
     address = args.address or credentials.device_address
 
-    async with HoermannClient(BleakTransport(address, adapter=args.adapter, on_log=log), on_log=log) as client:
-        log(f"Connected to {address}, waiting for the initial notification (challenge)...")
-        try:
-            await client.wait_for_any_notification(timeout=10.0)
-        except TimeoutError:
-            log("WARNING: no initial notification, challenge may be stale")
-
+    async with _open_radio(args) as radio, _connected(radio, address) as client:
         log("Reading service/diagnostics counters...")
         service_data = await client.read_service_data(credentials, timeout=20.0)
 
@@ -377,6 +408,13 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=_HelpFormatter)
     ap.add_argument("--adapter", default=None, help="BlueZ adapter, e.g. hci1. Default: system default.")
     ap.add_argument(
+        "--proxy",
+        metavar="HOST",
+        default=None,
+        help=f"Use an ESPHome BT proxy instead of a local adapter. Default: ${ENV_VAR_PROXY_HOST}. "
+        f"Its API key is only read from ${ENV_VAR_PROXY_KEY}",
+    )
+    ap.add_argument(
         "--config-dir",
         default=None,
         help="Base directory for credentials. Priority: --config-dir > $HOERMOLES_CONF_DIR > ~/.hoermoles",
@@ -411,20 +449,21 @@ def main() -> None:
     p_reg.add_argument(
         "--qr-file",
         default=None,
-        help="Text file containing the QR code content. Default: look up a matching "
-        "saved QR code via scan (see save-qr)",
+        help="Text file containing the QR code content. Default: the saved QR code "
+        "matching the drive's serial number (see save-qr)",
     )
     p_reg.add_argument(
         "--timeout",
         type=float,
         default=8.0,
-        help="Scan duration in seconds to find the matching QR code, only relevant without --qr-file (default: 8)",
+        help="Scan duration in seconds to find the drive and check it against the QR code (default: 8)",
     )
     p_reg.add_argument(
         "--key-file",
         default=None,
         help="Target file for the credentials (JSON). Default: ~/.hoermoles/credentials/<address>.json",
     )
+    p_reg.add_argument("--force", action="store_true", help="Replace an already saved key for this drive")
     p_reg.set_defaults(func=cmd_register)
 
     p_exec = sub.add_parser(
@@ -541,7 +580,11 @@ def main() -> None:
     p_view_log.set_defaults(func=cmd_view_log)
 
     args = ap.parse_args()
-    asyncio.run(args.func(args))
+    try:
+        asyncio.run(args.func(args))
+    except (HoermannError, QrFormatError, QrSerialMismatch, ProxyError, BleakError) as exc:
+        log(f"ERROR: {exc}")
+        raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

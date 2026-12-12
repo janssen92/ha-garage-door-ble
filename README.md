@@ -10,7 +10,8 @@ Status: in Arbeit – siehe Issues (Spec: #2).
 
 - `custom_components/hoermann_ble/` – HA-Integration (Domain `hoermann_ble`)
   - `hoermann_lib/` – Protokoll, Krypto, BLE-Client (ohne HA-Abhängigkeit)
-- `cli/hoermann_ble_cli/` – CLI auf derselben Lib: `PYTHONPATH=cli python -m hoermann_ble_cli --help`
+- `cli/hoermann_ble_cli/` – CLI auf derselben Lib, über lokalen Adapter oder ESPHome-BT-Proxy (`--proxy`):
+  `PYTHONPATH=cli python -m hoermann_ble_cli --help`
 - `tests/{lib,cli,integration}` – Tests
 - `docs/` – Befunde (`hoermann-ble.md`), ADRs, `tools/koppeln.sh` – Koppeln per CLI (verdeckte QR-Eingabe)
 

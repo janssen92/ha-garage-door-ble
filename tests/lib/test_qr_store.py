@@ -1,8 +1,8 @@
-import base64
-import binascii
+from pathlib import Path
 
 import pytest
 
+from custom_components.hoermann_ble.hoermann_lib.protocol import QrFormatError
 from custom_components.hoermann_ble.hoermann_lib.qr_store import (
     default_qr_store_path,
     known_qr_serial_map,
@@ -10,14 +10,7 @@ from custom_components.hoermann_ble.hoermann_lib.qr_store import (
     save_qr,
 )
 
-# 31-digit prefix format verified against real hardware in test_protocol.py:
-# 9-char header (2 version + 7 unclear) + 20-digit serial (prefix[9:29]) + 2 trailing digits.
-_PREFIX_A = "030202000" + "0" * 19 + "1" + "00"
-_PREFIX_B = "030202000" + "0" * 19 + "2" + "00"
-
-
-def _qr(prefix: str, der: bytes = b"der-bytes") -> str:
-    return prefix + base64.b64encode(der).decode()
+from .qr_texts import PREFIX_V2, PREFIX_V3, SERIAL_V2, SERIAL_V3, fake_der, qr_text
 
 
 def test_default_qr_store_path(tmp_path):
@@ -29,15 +22,12 @@ def test_load_known_qrs_empty_when_missing(tmp_path):
 
 
 def test_save_qr_rejects_malformed_content(tmp_path):
-    # save_qr validates via parse_qr_code, whose base64 decode raises
-    # binascii.Error. Asserting the concrete type rather than bare Exception
-    # keeps the test from passing for the wrong reason (a typo'd import, say).
-    with pytest.raises(binascii.Error):
+    with pytest.raises(QrFormatError):
         save_qr("not valid base64 or digits!!!", config_dir=tmp_path)
 
 
 def test_save_and_load_qr_roundtrip(tmp_path):
-    content = _qr(_PREFIX_A)
+    content = qr_text(PREFIX_V2)
     path = save_qr(content, config_dir=tmp_path)
 
     assert path.exists()
@@ -46,14 +36,14 @@ def test_save_and_load_qr_roundtrip(tmp_path):
 
 
 def test_save_qr_appends_distinct_serials(tmp_path):
-    save_qr(_qr(_PREFIX_A), config_dir=tmp_path)
-    save_qr(_qr(_PREFIX_B), config_dir=tmp_path)
+    save_qr(qr_text(PREFIX_V2), config_dir=tmp_path)
+    save_qr(qr_text(PREFIX_V3), config_dir=tmp_path)
     assert len(load_known_qrs(config_dir=tmp_path)) == 2
 
 
 def test_save_qr_replaces_same_serial(tmp_path):
-    save_qr(_qr(_PREFIX_A, der=b"old"), config_dir=tmp_path)
-    new_content = _qr(_PREFIX_A, der=b"new")
+    save_qr(qr_text(PREFIX_V2, fake_der(b"old")), config_dir=tmp_path)
+    new_content = qr_text(PREFIX_V2, fake_der(b"new"))
     save_qr(new_content, config_dir=tmp_path)
 
     entries = load_known_qrs(config_dir=tmp_path)
@@ -61,18 +51,31 @@ def test_save_qr_replaces_same_serial(tmp_path):
 
 
 def test_known_qr_serial_map(tmp_path):
-    save_qr(_qr(_PREFIX_A), config_dir=tmp_path)
-    save_qr(_qr(_PREFIX_B), config_dir=tmp_path)
+    save_qr(qr_text(PREFIX_V2), config_dir=tmp_path)
+    save_qr(qr_text(PREFIX_V3), config_dir=tmp_path)
 
     serial_map = known_qr_serial_map(config_dir=tmp_path)
-    assert set(serial_map) == {1, 2}
-    assert serial_map[1] == _qr(_PREFIX_A)
+    assert set(serial_map) == {SERIAL_V2, SERIAL_V3}
+    assert serial_map[SERIAL_V2] == qr_text(PREFIX_V2)
 
 
 def test_known_qr_serial_map_skips_unparseable_lines(tmp_path):
     store_path = default_qr_store_path(config_dir=tmp_path)
     store_path.parent.mkdir(parents=True, exist_ok=True)
-    store_path.write_text("not-a-valid-qr-line\n" + _qr(_PREFIX_A) + "\n")
+    store_path.write_text("not-a-valid-qr-line\n" + qr_text(PREFIX_V2) + "\n")
 
     serial_map = known_qr_serial_map(config_dir=tmp_path)
-    assert serial_map == {1: _qr(_PREFIX_A)}
+    assert serial_map == {SERIAL_V2: qr_text(PREFIX_V2)}
+
+
+def test_save_qr_creates_the_file_readable_only_by_the_owner(tmp_path, monkeypatch):
+    modes = []
+    write_text = Path.write_text
+
+    def _spy(self, *args, **kwargs):
+        modes.append(self.stat().st_mode & 0o777)
+        return write_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", _spy)
+    save_qr(qr_text(PREFIX_V2), config_dir=tmp_path)
+    assert modes == [0o600]

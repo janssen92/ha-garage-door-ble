@@ -20,8 +20,6 @@
   "loggers": [
     "custom_components.hoermann_ble"
   ],
-  "requirements": [
-    "cryptography"
-  ],
+  "requirements": [],
   "version": "0.0.0"
 }

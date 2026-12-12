@@ -17,18 +17,6 @@
       "no_devices_found": "Kein Tor in Reichweite gefunden"
     }
   },
-  "options": {
-    "step": {
-      "init": {
-        "data": {
-          "discrete_open_close": "Richtungsbefehle (Kanäle 4/5) für Öffnen/Schließen verwenden (unverifiziert)"
-        },
-        "data_description": {
-          "discrete_open_close": "Standardmäßig senden Öffnen, Schließen und Stopp den verifizierten Impuls-Kanal. Die Richtungskanäle 4/5 sind per Reverse Engineering ermittelt, aber nicht an echter Hardware verifiziert."
-        }
-      }
-    }
-  },
   "entity": {
     "binary_sensor": {
       "moving": {
@@ -54,22 +42,18 @@
       }
     },
     "button": {
-      "impulse": {
-        "name": "Impuls"
-      },
-      "partial": {
-        "name": "Teilöffnung"
-      },
       "ventilation": {
         "name": "Lüftungsstellung"
-      },
-      "light": {
-        "name": "Licht (unverifiziert)"
       }
     },
     "sensor": {
       "position": {
         "name": "Position"
+      }
+    },
+    "light": {
+      "light": {
+        "name": "Licht"
       }
     }
   },
@@ -79,6 +63,15 @@
     },
     "command_failed": {
       "message": "Senden des Befehls an {address} fehlgeschlagen: {error}"
+    },
+    "door_moving": {
+      "message": "Das Tor fährt gerade – jetzt geht nur Stopp."
+    },
+    "state_unknown": {
+      "message": "Der Zustand des Tors ist noch unbekannt (kein Advertisement empfangen). Bitte gleich noch einmal versuchen."
+    },
+    "not_started": {
+      "message": "Der Befehl wurde gesendet, aber das Tor ist nicht losgefahren."
     }
   }
 }

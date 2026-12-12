@@ -11,16 +11,17 @@ from homeassistant.core import HomeAssistant
 from .const import CONF_QR_PREFIX, CONF_ROOT_ID, CONF_ROOT_KEY
 from .controller import DriveController
 from .coordinator import HoermannCoordinator
+from .door import Door
 from .hoermann_lib import Credentials
 
-PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.COVER, Platform.SENSOR]
+PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.COVER, Platform.LIGHT, Platform.SENSOR]
 
 
 @dataclass
 class HoermannData:
     coordinator: HoermannCoordinator
-    # None for a sensors-only entry (no key imported yet)
-    controller: DriveController | None
+    # None for a sensors-only entry (no key yet)
+    door: Door | None
 
 
 type HoermannConfigEntry = ConfigEntry[HoermannData]
@@ -41,12 +42,14 @@ def credentials_from_entry(entry: ConfigEntry) -> Credentials | None:
 async def async_setup_entry(hass: HomeAssistant, entry: HoermannConfigEntry) -> bool:
     coordinator = HoermannCoordinator(hass, entry)
     credentials = credentials_from_entry(entry)
-    controller = DriveController(hass, credentials, entry.title) if credentials else None
-    entry.runtime_data = HoermannData(coordinator=coordinator, controller=controller)
+    door = Door(hass, coordinator, DriveController(hass, credentials, entry.title)) if credentials else None
+    entry.runtime_data = HoermannData(coordinator=coordinator, door=door)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # Start listening only once the entities exist, so none misses the first update.
     entry.async_on_unload(coordinator.async_start())
+    if door is not None:
+        entry.async_on_unload(door.async_start())
     return True
 
 

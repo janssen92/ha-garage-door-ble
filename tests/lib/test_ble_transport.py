@@ -7,9 +7,11 @@ must not connect again and disconnect() must not drop the caller-owned client.
 """
 
 import pytest
+from bleak.exc import BleakError
 
 import custom_components.hoermann_ble.hoermann_lib.ble_transport as ble_transport_module
 from custom_components.hoermann_ble.hoermann_lib.ble_transport import BleakTransport
+from custom_components.hoermann_ble.hoermann_lib.errors import DriveUnreachable
 from custom_components.hoermann_ble.hoermann_lib.protocol import BC_RX, BC_TX
 
 
@@ -106,3 +108,49 @@ async def test_start_notify_wraps_bytearray():
     client._callback(None, bytearray(b"\xaa\xbb"))
     assert received == [b"\xaa\xbb"]
     assert isinstance(received[0], bytes)
+
+
+@pytest.mark.parametrize("error", [BleakError("not found"), TimeoutError()])
+async def test_failed_connect_is_drive_unreachable(error):
+    client = FakeBleakClient()
+
+    async def _fail():
+        raise error
+
+    client.connect = _fail
+    with pytest.raises(DriveUnreachable):
+        await BleakTransport.from_client(client).connect()
+
+
+async def test_requests_connection_params_within_the_drives_range():
+    client = FakeBleakClient(connected=True)
+    requested = []
+
+    async def _set(*params):
+        requested.append(params)
+
+    client.set_connection_params = _set
+    await BleakTransport.from_client(client).connect()
+    [(minimum, maximum, latency, _timeout)] = requested
+    assert 9 <= minimum <= maximum <= 19
+    assert latency <= 20
+
+
+async def test_connection_params_are_best_effort():
+    client = FakeBleakClient(connected=True)
+
+    async def _set(*params):
+        raise NotImplementedError
+
+    client.set_connection_params = _set
+    lines: list[str] = []
+    transport = BleakTransport.from_client(client, on_log=lines.append)
+    await transport.connect()
+    assert transport.is_connected
+    assert any("connection parameters not set" in line for line in lines)
+
+
+def test_disconnect_reason_comes_from_whoever_built_the_client():
+    client = FakeBleakClient()
+    assert BleakTransport.from_client(client).disconnect_reason is None
+    assert BleakTransport(client=client, disconnect_reason=lambda: 0x3B).disconnect_reason == 0x3B

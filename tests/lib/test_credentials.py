@@ -1,8 +1,11 @@
+import os
+
 import pytest
 
 from custom_components.hoermann_ble.hoermann_lib.credentials import (
     Credentials,
     default_credentials_path,
+    ensure_storable,
     list_saved_credential_paths,
 )
 
@@ -69,3 +72,24 @@ def test_save_defaults_qr_prefix_and_created_unix(tmp_path):
     loaded = Credentials.load(path)
     assert loaded.qr_prefix == ""
     assert loaded.created_unix == 12345
+
+
+def test_failed_save_keeps_the_old_key(tmp_path, monkeypatch):
+    path = Credentials(device_address="AA:BB:CC:DD:EE:FF", root_id=1, root_key=bytes(32)).save(config_dir=tmp_path)
+
+    def _disk_full(fd):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(os, "fsync", _disk_full)
+    with pytest.raises(OSError, match="No space"):
+        Credentials(device_address="AA:BB:CC:DD:EE:FF", root_id=2, root_key=bytes(32)).save(path)
+    assert Credentials.load(path).root_id == 1
+    assert list(path.parent.iterdir()) == [path]
+
+
+def test_ensure_storable(tmp_path):
+    target = tmp_path / "credentials" / "key.json"
+    ensure_storable(target)
+    assert list(target.parent.iterdir()) == []
+    with pytest.raises(IsADirectoryError):
+        ensure_storable(tmp_path)

@@ -1,7 +1,7 @@
 """Control plane: one short, signed GATT exchange per command.
 
-The drive tears the link down ~100-150 ms after the first chunk of a command,
-so a connection is never held: connect, wait for the challenge, send, leave.
+A connection is never held: connect, wait for the challenge, send, leave. (The
+drive itself drops an idle link after ~10 s.)
 The per-drive lock keeps two button presses from colliding on one drive.
 """
 
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 
 from bleak.exc import BleakError
 from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
@@ -17,14 +18,14 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
 from .const import CONTROL_TIMEOUT, DOMAIN
-from .hoermann_lib import Credentials, HoermannClient
+from .hoermann_lib import Credentials, HoermannClient, HoermannError
 from .hoermann_lib.ble_transport import BleakTransport
 
 _LOGGER = logging.getLogger(__name__)
 
 
 class DriveController:
-    """Sends channel commands to one drive."""
+    """Sends channel commands to one drive and reads its settings."""
 
     def __init__(self, hass: HomeAssistant, credentials: Credentials, name: str) -> None:
         self._hass = hass
@@ -36,7 +37,32 @@ class DriveController:
     def address(self) -> str:
         return self._credentials.device_address
 
-    async def async_send_channel(self, channel: int) -> None:
+    async def async_send_channel(self, channel: int, still_wanted: Callable[[], bool] | None = None) -> bool:
+        """Connecting takes seconds. `still_wanted` is asked right before the
+        command goes out; if it says no, nothing is sent and False returned."""
+
+        async def send(hoermann: HoermannClient) -> bool:
+            if still_wanted is not None and not still_wanted():
+                return False
+            await hoermann.open_channel(self._credentials, channel=channel)
+            # Writes are without response: give the stack a moment to flush the
+            # last chunk before our own disconnect could cut it off. (The drive
+            # usually drops the link itself within this time.)
+            await asyncio.sleep(0.5)
+            return True
+
+        return await self._async_session(send)
+
+    async def async_read_properties(self, menu_groups: list[int]) -> dict[int, int]:
+        """{menu group (wire byte): value}, see hoermann_lib.menu_settings."""
+
+        async def read(hoermann: HoermannClient) -> dict[int, int]:
+            return await hoermann.read_properties(self._credentials, menu_groups)
+
+        return await self._async_session(read)
+
+    async def _async_session[T](self, exchange: Callable[[HoermannClient], Awaitable[T]]) -> T:
+        """Connect, wait for the challenge, run `exchange`, leave - one drive at a time."""
         async with self._lock:
             ble_device = bluetooth.async_ble_device_from_address(self._hass, self.address, connectable=True)
             if ble_device is None:
@@ -47,24 +73,16 @@ class DriveController:
                 )
             try:
                 async with asyncio.timeout(CONTROL_TIMEOUT):
-                    await self._send(ble_device, channel)
-            except (BleakError, TimeoutError) as exc:
+                    client = await establish_connection(
+                        BleakClientWithServiceCache, ble_device, self._name, max_attempts=3
+                    )
+                    transport = BleakTransport.from_client(client, on_log=_LOGGER.debug)
+                    async with HoermannClient(transport, on_log=_LOGGER.debug) as hoermann:
+                        await hoermann.wait_for_any_notification(timeout=10.0)
+                        return await exchange(hoermann)
+            except (BleakError, HoermannError, TimeoutError) as exc:
                 raise HomeAssistantError(
                     translation_domain=DOMAIN,
                     translation_key="command_failed",
                     translation_placeholders={"address": self.address, "error": str(exc) or type(exc).__name__},
                 ) from exc
-
-    async def _send(self, ble_device, channel: int) -> None:
-        client = await establish_connection(BleakClientWithServiceCache, ble_device, self._name, max_attempts=3)
-        transport = BleakTransport.from_client(client, on_log=_LOGGER.debug)
-        async with HoermannClient(transport, on_log=_LOGGER.debug) as hoermann:
-            try:
-                await hoermann.wait_for_any_notification(timeout=10.0)
-            except TimeoutError:
-                _LOGGER.debug("No initial challenge from %s, trying anyway", self.address)
-            await hoermann.open_channel(self._credentials, channel=channel)
-            # Writes are without response: give the stack a moment to flush the
-            # last chunk before our own disconnect could cut it off. (The drive
-            # usually drops the link itself within this time.)
-            await asyncio.sleep(0.5)

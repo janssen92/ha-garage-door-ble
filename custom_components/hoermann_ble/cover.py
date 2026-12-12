@@ -1,10 +1,7 @@
-"""The garage door as a cover - only for drives with an imported key.
+"""The garage door as a cover - only for drives with a key.
 
-Only channel 1 ("impulse") is verified against real hardware, and impulse is a
-toggle (open / stop / close), not a direction. So by default open, close and
-stop all send an impulse, and the advertised position suppresses the ones that
-would do the opposite of what was asked. The direction channels 4/5 are
-reverse-engineered but unverified and only used when enabled in the options.
+Open and close use the direction channels, stop an impulse; which of them is
+sent, and when, is decided by the door's state model (door.py, ADR 0003).
 """
 
 from __future__ import annotations
@@ -21,9 +18,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import HoermannConfigEntry
-from .const import CHANNEL_CLOSE, CHANNEL_IMPULSE, CHANNEL_OPEN, CONF_DISCRETE_OPEN_CLOSE
-from .controller import DriveController
 from .coordinator import HoermannCoordinator
+from .door import Command, Door
 from .entity import HoermannEntity
 
 DESCRIPTION = CoverEntityDescription(key="door", name=None, device_class=CoverDeviceClass.GARAGE)
@@ -33,20 +29,21 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: HoermannConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     data = entry.runtime_data
-    if data.controller is None:
+    if data.door is None:
         return
-    async_add_entities(
-        [HoermannCover(data.coordinator, data.controller, entry.options.get(CONF_DISCRETE_OPEN_CLOSE, False))]
-    )
+    async_add_entities([HoermannCover(data.coordinator, data.door)])
 
 
 class HoermannCover(HoermannEntity, CoverEntity):
     _attr_supported_features = CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP
 
-    def __init__(self, coordinator: HoermannCoordinator, controller: DriveController, discrete: bool) -> None:
+    def __init__(self, coordinator: HoermannCoordinator, door: Door) -> None:
         super().__init__(coordinator, DESCRIPTION)
-        self._controller = controller
-        self._discrete = discrete
+        self._door = door
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self._door.async_add_listener(self.async_write_ha_state))
 
     @property
     def current_cover_position(self) -> int | None:
@@ -60,28 +57,17 @@ class HoermannCover(HoermannEntity, CoverEntity):
 
     @property
     def is_opening(self) -> bool:
-        return bool(self.coordinator.moving) and self.coordinator.direction > 0
+        return self._door.direction > 0
 
     @property
     def is_closing(self) -> bool:
-        return bool(self.coordinator.moving) and self.coordinator.direction < 0
-
-    def _at(self, position: float) -> bool:
-        return self.coordinator.position == position and not self.coordinator.moving
+        return self._door.direction < 0
 
     async def async_open_cover(self, **kwargs: Any) -> None:
-        if self._discrete:
-            await self._controller.async_send_channel(CHANNEL_OPEN)
-        elif not self._at(100) and not self.is_opening:
-            await self._controller.async_send_channel(CHANNEL_IMPULSE)
+        await self._door.async_command(Command.OPEN)
 
     async def async_close_cover(self, **kwargs: Any) -> None:
-        if self._discrete:
-            await self._controller.async_send_channel(CHANNEL_CLOSE)
-        elif not self._at(0) and not self.is_closing:
-            await self._controller.async_send_channel(CHANNEL_IMPULSE)
+        await self._door.async_command(Command.CLOSE)
 
     async def async_stop_cover(self, **kwargs: Any) -> None:
-        # An impulse stops a moving door; on a resting one it would start it.
-        if self.coordinator.moving:
-            await self._controller.async_send_channel(CHANNEL_IMPULSE)
+        await self._door.async_command(Command.STOP)

@@ -97,6 +97,29 @@ def test_from_scan_two_payloads_too_short_sets_parse_error():
     assert ">=17" in info.parse_error
 
 
+def test_from_scan_uses_the_latest_version_of_each_packet():
+    """Status or position changed during the scan: every packet length shows up twice."""
+    old = _make_full_payload(1, 2)[:23]  # 6 + 17 bytes, as on air
+    new = bytearray(old)
+    new[2] ^= 0b00100000  # pairing window closed
+    new[7] = 20  # position 10 %
+    new = bytes(new)
+
+    short_changed = AdvertisementInfo.from_scan("AA:BB:CC:DD:EE:FF", -60, [old[:6], old[6:], new[:6]])
+    assert short_changed.serial_no == 123456789
+    assert short_changed.opening_progress_percent == 40.0
+    assert short_changed.admins_can_be_teached is False
+
+    long_changed = AdvertisementInfo.from_scan("AA:BB:CC:DD:EE:FF", -60, [old[:6], old[6:], new[6:]])
+    assert long_changed.serial_no == 123456789
+    assert long_changed.opening_progress_percent == 10.0
+
+    only_long = AdvertisementInfo.from_scan("AA:BB:CC:DD:EE:FF", -60, [old[6:], new[6:]], product_class=2)
+    assert only_long.serial_no == 123456789
+    assert only_long.opening_progress_percent == 10.0
+    assert only_long.admins_can_be_teached is None
+
+
 def test_from_scan_full_supramatic_payload():
     full = _make_full_payload(product_id=2, product_class=2)
     payloads = [full[:6], full[6:]]  # split arbitrarily into two "packets" like real scans
@@ -147,5 +170,5 @@ def test_from_scan_catches_parse_exception(monkeypatch):
         raise ValueError("synthetic failure")
 
     monkeypatch.setattr(adv, "combine_manufacturer_payloads", _boom)
-    info = AdvertisementInfo.from_scan("AA:BB:CC:DD:EE:FF", -60, [b"\x01", b"\x02"])
+    info = AdvertisementInfo.from_scan("AA:BB:CC:DD:EE:FF", -60, [b"\x01", b"\x02\x03"])
     assert info.parse_error == "ValueError: synthetic failure"

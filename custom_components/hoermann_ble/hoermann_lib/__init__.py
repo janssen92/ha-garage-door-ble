@@ -1,5 +1,5 @@
 from .advertisement import AdvertisementInfo
-from .client import HoermannClient, PropertiesRejected, RegistrationTimeout
+from .client import HoermannClient
 from .config import ENV_VAR_CONFIG_DIR, resolve_config_dir
 from .credentials import (
     Credentials,
@@ -21,7 +21,17 @@ from .devices import (
     load_device_registry,
     save_device_info,
 )
-from .discovery import find_qr_for_address, scan_devices
+from .discovery import scan_devices
+from .errors import (
+    ChallengeMissing,
+    DriveDisconnected,
+    DriveUnreachable,
+    HoermannError,
+    NoAcknowledgement,
+    PairingWindowClosed,
+    PropertiesRejected,
+    RegistrationRejected,
+)
 from .menu_settings import (
     DRIVE_MENU_TABLES,
     SUPRAMATIC_E4_MENU_TABLE,
@@ -42,8 +52,9 @@ from .protocol import (
     BC_TX,
     CHANNEL_COMMAND_ID,
     GATE_ACTIONS,
-    product_class_and_id_from_qr_prefix,
-    serial_no_from_qr_prefix,
+    QrFormatError,
+    QrSerialMismatch,
+    QrText,
 )
 from .qr_store import default_qr_store_path, known_qr_serial_map, load_known_qrs, save_qr
 
@@ -62,18 +73,26 @@ __all__ = [
     "SUPRAMATIC_E4_PRODUCT_CLASS",
     "SUPRAMATIC_E4_PRODUCT_ID",
     "AdvertisementInfo",
+    "ChallengeMissing",
     "Credentials",
     "DeviceInfo",
+    "DriveDisconnected",
     "DriveMenuTable",
+    "DriveUnreachable",
     "HoermannClient",
+    "HoermannError",
     "MenuParameter",
     "MenuSetting",
+    "NoAcknowledgement",
+    "PairingWindowClosed",
     "PropertiesRejected",
-    "RegistrationTimeout",
+    "QrFormatError",
+    "QrSerialMismatch",
+    "QrText",
+    "RegistrationRejected",
     "default_credentials_path",
     "default_devices_registry_path",
     "default_qr_store_path",
-    "find_qr_for_address",
     "get_device_info",
     "known_qr_serial_map",
     "list_device_infos",
@@ -86,11 +105,9 @@ __all__ = [
     "menu_table_for_product",
     "menu_tables_for_product",
     "parse_log_fields",
-    "product_class_and_id_from_qr_prefix",
     "resolve_config_dir",
     "save_device_info",
     "save_qr",
     "scan_devices",
-    "serial_no_from_qr_prefix",
     "wire_group_for_menu_number",
 ]

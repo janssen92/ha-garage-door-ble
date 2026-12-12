@@ -1,7 +1,7 @@
 """
 Abstract transport interface. HoermannClient (client.py) only knows this
 interface, not bleak/BlueZ directly - a port to a different BLE stack (e.g.
-NimBLE/Zephyr on a microcontroller) only needs to reimplement these four
+NimBLE/Zephyr on a microcontroller) only needs to reimplement these few
 methods; the whole protocol flow in client.py stays the same.
 """
 
@@ -15,7 +15,8 @@ class BleTransport(ABC):
     """A connected GATT channel to exactly one Hoermann BlueSecur drive."""
 
     @abstractmethod
-    async def connect(self) -> None: ...
+    async def connect(self) -> None:
+        """Raises DriveUnreachable if no connection can be established."""
 
     @abstractmethod
     async def disconnect(self) -> None: ...
@@ -31,6 +32,15 @@ class BleTransport(ABC):
 
     @abstractmethod
     async def stop_notify(self) -> None: ...
+
+    @property
+    @abstractmethod
+    def is_connected(self) -> bool: ...
+
+    @property
+    def disconnect_reason(self) -> int | None:
+        """HCI reason code of the last disconnect, None if unknown."""
+        return None
 
     async def __aenter__(self) -> BleTransport:
         await self.connect()

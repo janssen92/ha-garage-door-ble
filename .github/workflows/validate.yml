@@ -13,8 +13,16 @@ jobs:
     name: HACS
     runs-on: ubuntu-latest
     steps:
+      # Die HACS-Action prüft nur öffentliche Repos und scheitert sonst immer.
+      # Per API statt github.event.repository, das bei `schedule` fehlen kann.
+      - name: Sichtbarkeit des Repos
+        id: repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "private=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
       - uses: hacs/action@22.5.0
+        if: steps.repo.outputs.private == 'false'
         with:
           category: integration
 

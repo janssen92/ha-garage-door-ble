@@ -11,13 +11,22 @@ from __future__ import annotations
 
 import asyncio
 import secrets
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterator, Sequence
+from contextlib import asynccontextmanager, contextmanager
+from typing import Any
 
 from .credentials import Credentials
 from .crypto_rsa import load_device_public_key, rsa_pkcs1v15_encrypt
+from .errors import (
+    ChallengeMissing,
+    DriveDisconnected,
+    NoAcknowledgement,
+    PairingWindowClosed,
+    PropertiesRejected,
+    RegistrationRejected,
+)
 from .protocol import (
     ENCRYPTED_ACK_COMPLETE,
-    ENCRYPTED_ACK_CONTINUE,
     ENCRYPTED_ACK_ERROR,
     NOTIF_LOG_END,
     NOTIF_PROPERTIES_INVALID,
@@ -29,6 +38,7 @@ from .protocol import (
     ROUTING_SIGNED,
     NotificationReassembler,
     ParsedSignedNotification,
+    QrText,
     batch_menu_groups_for_selected_properties,
     build_get_log_frame,
     build_get_properties_frame,
@@ -40,23 +50,13 @@ from .protocol import (
     build_switch_relais_frame,
     chunk,
     derive_root_key,
-    parse_qr_code,
 )
 from .transport import BleTransport
 
-
-class RegistrationTimeout(TimeoutError):
-    """The drive did not respond (in time) to the registration attempt.
-
-    Most common cause: the advertisement bit `AdminsCanBeTeached` is False,
-    i.e. the drive already has an admin and won't accept a new root
-    registration until it has been reset via menu 19/parameter 02.
-    """
-
-
-class PropertiesRejected(RuntimeError):
-    """The drive answered a SET_PROPERTIES batch with PROPERTIES_INVALID
-    (e.g. an out-of-range value for one of the menus in that batch)."""
+# How often a wait checks whether the link is still up.
+_LINK_POLL_INTERVAL = 0.1
+# How long the drive may take to acknowledge the RSA-encrypted registration key.
+ENCRYPTED_ACK_TIMEOUT = 20.0
 
 
 class HoermannClient:
@@ -71,8 +71,14 @@ class HoermannClient:
         self._extra_signed_queues: list[asyncio.Queue[ParsedSignedNotification]] = []
 
     async def __aenter__(self) -> HoermannClient:
-        await self._transport.connect()
-        await self._transport.start_notify(self._on_notify)
+        try:
+            await self._transport.connect()
+            async with self._link("subscribing to notifications"):
+                await self._transport.start_notify(self._on_notify)
+        except BaseException:
+            # __aexit__ doesn't run if we fail here - don't leave the link open.
+            await self._disconnect()
+            raise
         return self
 
     async def __aexit__(self, *exc_info) -> None:
@@ -80,10 +86,18 @@ class HoermannClient:
             await self._transport.stop_notify()
         except Exception as exc:
             self._on_log(f"WARNING: stop_notify failed during cleanup ({exc}), the connection was likely already gone")
-        await self._transport.disconnect()
+        await self._disconnect()
+
+    async def _disconnect(self) -> None:
+        """A failing cleanup must hide neither the result nor the actual error."""
+        try:
+            await self._transport.disconnect()
+        except Exception as exc:
+            self._on_log(f"WARNING: disconnecting failed ({exc or type(exc).__name__})")
 
     def _on_notify(self, data: bytes) -> None:
-        self._on_log(f"RAW notification ({len(data)} bytes): {data.hex()}")
+        # Types and lengths only: the contents include challenges and the root key.
+        self._on_log(f"RAW notification ({len(data)} bytes)")
         for io_id, payload in self._reassembler.feed(data):
             if io_id == ROUTING_SIGNED:
                 try:
@@ -91,10 +105,7 @@ class HoermannClient:
                 except ValueError as exc:
                     self._on_log(f"WARNING: {exc}")
                     continue
-                self._on_log(
-                    f"Signed notification type={notif.notif_type} "
-                    f"challenge={notif.challenge.hex()} payload={notif.payload.hex()}"
-                )
+                self._on_log(f"Signed notification type={notif.notif_type} ({len(notif.payload)} bytes payload)")
                 self._last_signed = notif
                 self._signed_event.set()
                 for queue in self._extra_signed_queues:
@@ -105,127 +116,199 @@ class HoermannClient:
                 self._last_encrypted_ack = status
                 self._encrypted_event.set()
             else:
-                self._on_log(f"Notification with unhandled io_id={io_id}: {payload.hex()}")
+                self._on_log(f"Notification with unhandled io_id={io_id} ({len(payload)} bytes)")
 
-    async def _wait_for_signed(
-        self, predicate: Callable[[ParsedSignedNotification], bool], timeout: float
-    ) -> ParsedSignedNotification:
-        async def _loop():
+    @asynccontextmanager
+    async def _link(self, phase: str, *, outcome_unknown: bool = False) -> AsyncIterator[None]:
+        """Turns whatever the Bluetooth stack raises on a dead link into DriveDisconnected."""
+        try:
+            yield
+        except Exception as exc:
+            if isinstance(exc, DriveDisconnected) or self._transport.is_connected:
+                raise
+            raise self._disconnected(phase, outcome_unknown) from exc
+
+    def _disconnected(self, phase: str, outcome_unknown: bool) -> DriveDisconnected:
+        return DriveDisconnected(phase, self._transport.disconnect_reason, outcome_unknown=outcome_unknown)
+
+    async def _wait[T](
+        self, answer: Coroutine[Any, Any, T], timeout: float, phase: str, *, outcome_unknown: bool = False
+    ) -> T:
+        """Waits for `answer`, but not longer than the link lives. Raises
+        NoAcknowledgement (link up, no answer) or DriveDisconnected."""
+        task = asyncio.ensure_future(answer)
+        deadline = asyncio.get_running_loop().time() + timeout
+        try:
             while True:
-                if self._last_signed is not None and predicate(self._last_signed):
-                    return self._last_signed
-                self._signed_event.clear()
-                await self._signed_event.wait()
+                # Read before waiting: after the link is gone there is one more
+                # round for an answer that arrived right before it dropped.
+                connected = self._transport.is_connected
+                remaining = deadline - asyncio.get_running_loop().time()
+                done, _ = await asyncio.wait({task}, timeout=max(0.0, min(_LINK_POLL_INTERVAL, remaining)))
+                if done:
+                    return task.result()
+                if not connected:
+                    raise self._disconnected(phase, outcome_unknown)
+                if remaining <= 0:
+                    raise NoAcknowledgement(phase, outcome_unknown=outcome_unknown)
+        finally:
+            task.cancel()
 
-        return await asyncio.wait_for(_loop(), timeout=timeout)
-
-    async def _collect_signed_until(
-        self, is_last: Callable[[ParsedSignedNotification], bool], timeout: float
-    ) -> list[ParsedSignedNotification]:
-        """Collects every Signed notification, in arrival order, up to and including the
-        first one for which `is_last` is True. Used for multi-chunk responses (e.g.
-        PROPERTIES_LIST.../PROPERTIES_LIST_END) where `_wait_for_signed`'s single-slot
-        `_last_signed` cache would silently drop chunks that arrive back-to-back before the
-        awaiting coroutine gets to look at each one."""
+    @contextmanager
+    def _signed_notifications(self) -> Iterator[asyncio.Queue[ParsedSignedNotification]]:
+        """Every Signed notification from now on, in arrival order. Open it before
+        sending the request: `_last_signed` only keeps the latest one, so an answer
+        directly followed by another notification would be lost."""
         queue: asyncio.Queue[ParsedSignedNotification] = asyncio.Queue()
         self._extra_signed_queues.append(queue)
         try:
-
-            async def _loop():
-                collected: list[ParsedSignedNotification] = []
-                while True:
-                    notif = await queue.get()
-                    collected.append(notif)
-                    if is_last(notif):
-                        return collected
-
-            return await asyncio.wait_for(_loop(), timeout=timeout)
+            yield queue
         finally:
             self._extra_signed_queues.remove(queue)
 
-    async def _wait_for_encrypted_complete(self, timeout: float) -> None:
-        """Waits for the EncryptedIO acknowledgement (SAL.BlueConnect.IO.Encrypted.EncryptedIO.ReadPackage):
-        status byte 1=keep waiting (timer is restarted), 2=done/success, 3=error."""
+    async def _request(
+        self,
+        frame: bytes,
+        is_last: Callable[[ParsedSignedNotification], bool],
+        timeout: float,
+        phase: str,
+        *,
+        outcome_unknown: bool = False,
+    ) -> list[ParsedSignedNotification]:
+        """Sends a signed command and collects the Signed notifications up to and
+        including the first one for which `is_last` is True (multi-chunk answers
+        like PROPERTIES_LIST.../PROPERTIES_LIST_END)."""
+        with self._signed_notifications() as queue:
 
-        async def _loop():
-            while True:
-                if self._last_encrypted_ack is not None:
-                    status = self._last_encrypted_ack
-                    self._last_encrypted_ack = None
-                    if status == ENCRYPTED_ACK_COMPLETE:
-                        return
-                    if status == ENCRYPTED_ACK_ERROR:
-                        raise RegistrationTimeout("The drive acknowledged SET_REGISTER_KEY with an error status.")
-                    if status == ENCRYPTED_ACK_CONTINUE:
-                        continue  # keep waiting, as ReceivingState does via timer restart
-                self._encrypted_event.clear()
-                await self._encrypted_event.wait()
+            async def _collect() -> list[ParsedSignedNotification]:
+                collected = [await queue.get()]
+                while not is_last(collected[-1]):
+                    collected.append(await queue.get())
+                return collected
 
-        await asyncio.wait_for(_loop(), timeout=timeout)
+            await self._write_chunked(frame, phase, outcome_unknown=outcome_unknown)
+            return await self._wait(_collect(), timeout, phase, outcome_unknown=outcome_unknown)
+
+    async def _encrypted_complete(self) -> None:
+        """The EncryptedIO acknowledgement (SAL.BlueConnect.IO.Encrypted.EncryptedIO.ReadPackage):
+        status byte 1=keep waiting, 2=done/success, 3=error."""
+        while True:
+            status, self._last_encrypted_ack = self._last_encrypted_ack, None
+            if status == ENCRYPTED_ACK_COMPLETE:
+                return
+            if status == ENCRYPTED_ACK_ERROR:
+                raise RegistrationRejected(
+                    "The drive rejected the registration. Does the QR text belong to this drive, "
+                    "and is it still accepting new registrations?"
+                )
+            self._encrypted_event.clear()
+            await self._encrypted_event.wait()
+
+    def _challenge(self) -> bytes:
+        """The drive's latest challenge. Signing without one can only fail."""
+        if self._last_signed is None:
+            raise ChallengeMissing
+        return self._last_signed.challenge
 
     async def wait_for_any_notification(self, timeout: float = 10.0) -> ParsedSignedNotification:
         """Waits for the first Signed notification after connecting (typically
         ENABLED right after subscribing to notifications) - returns the current
-        challenge, needed for the next signed command."""
-        return await self._wait_for_signed(lambda n: True, timeout)
+        challenge, needed for the next signed command. Returns immediately if there
+        already was one."""
 
-    async def _write_chunked(self, frame: bytes, inter_chunk_delay: float = 0.0) -> None:
+        async def _first() -> ParsedSignedNotification:
+            while self._last_signed is None:
+                self._signed_event.clear()
+                await self._signed_event.wait()
+            return self._last_signed
+
+        return await self._wait(_first(), timeout, "waiting for its first notification")
+
+    @property
+    def disconnect_reason(self) -> int | None:
+        """HCI reason of the last disconnect, None if unknown or still connected."""
+        return None if self._transport.is_connected else self._transport.disconnect_reason
+
+    async def wait_for_disconnect(self, timeout: float) -> bool:
+        """Gives the drive time to take in the last command and close the link
+        itself, as it does after a channel command. False if the link is still up."""
+        deadline = asyncio.get_running_loop().time() + timeout
+        while self._transport.is_connected:
+            if asyncio.get_running_loop().time() >= deadline:
+                return False
+            await asyncio.sleep(_LINK_POLL_INTERVAL)
+        return True
+
+    async def _write_chunked(self, frame: bytes, phase: str, *, outcome_unknown: bool = False) -> None:
         # NO delay between packets: tested live that the drive disconnects
         # roughly 100-150ms after the first chunk, regardless of the number of
         # chunks - behaves like a fixed time window for the whole message, not
         # a "too fast" problem.
-        for part in chunk(frame):
-            await self._transport.write(part)
-            if inter_chunk_delay:
-                await asyncio.sleep(inter_chunk_delay)
+        async with self._link(phase, outcome_unknown=outcome_unknown):
+            for part in chunk(frame):
+                await self._transport.write(part)
 
-    async def register(self, qr_text: str, device_address: str, timeout: float = 15.0) -> Credentials:
+    async def register(
+        self,
+        qr_text: str,
+        device_address: str,
+        timeout: float = 15.0,
+        *,
+        pairing_window_open: bool | None = None,
+    ) -> Credentials:
         """One-time QR code registration (phase 1).
-        Assumes the drive is currently accepting a new registration
-        (advertisement bit AdminsCanBeTeached=True, e.g. right after a reset
-        via menu 19/parameter 02).
+
+        `pairing_window_open` is AdvertisementInfo.admins_can_be_teached, if the
+        caller has seen it: the drive doesn't say why it ignores a registration, so
+        this is the only way to name a closed pairing window.
+
+        Raises QrFormatError, PairingWindowClosed, ChallengeMissing, RegistrationRejected,
+        NoAcknowledgement or DriveDisconnected.
 
         Sends two commands as a sequence (SAL.BlueConnect.API.Keys.KeyChain.RegisterRoot):
         first SET_REGISTER_KEY (RSA), then - only AFTER its acknowledgement -
         REGISTER_ROOT (HMAC-signed with the same register_key).
         """
-        prefix, der = parse_qr_code(qr_text)
-        device_pubkey = load_device_public_key(der)
+        qr = QrText.parse(qr_text)
+        if pairing_window_open is False:
+            raise PairingWindowClosed
+        self._challenge()  # don't start what the second command couldn't finish
+
+        device_pubkey = load_device_public_key(qr.public_key_der)
         register_key = secrets.token_bytes(32)
         encrypted = rsa_pkcs1v15_encrypt(device_pubkey, register_key)
-        self._on_log(f"QR prefix: {prefix}, RSA key: {device_pubkey.key_size} bit")
 
-        await self._write_chunked(build_registration_frame(encrypted))
-
-        try:
-            await self._wait_for_encrypted_complete(timeout=20.0)
-        except TimeoutError as exc:
-            raise RegistrationTimeout(
-                "No acknowledgement received for SET_REGISTER_KEY - the drive is presumably "
-                "not currently accepting a new registration (Kopplungsfenster geschlossen? "
-                "Bluetooth-Reset: Menü 19, Parameter 02)."
-            ) from exc
+        self._last_encrypted_ack = None
+        phase = "sending the registration key"
+        await self._write_chunked(build_registration_frame(encrypted), phase)
+        await self._wait(self._encrypted_complete(), ENCRYPTED_ACK_TIMEOUT, phase)
 
         # Second, necessary part of the sequence - HMAC-signed with the same
-        # register_key we just generated for the RSA encryption.
-        challenge = self._last_signed.challenge if self._last_signed else bytes(8)
-        await self._write_chunked(build_register_root_frame(register_key, challenge))
-
-        try:
-            notif = await self._wait_for_signed(lambda n: n.notif_type == NOTIF_ROOT_KEY, timeout)
-        except TimeoutError as exc:
-            raise RegistrationTimeout("No ROOT_KEY notification received after REGISTER_ROOT.") from exc
-
-        root_key = derive_root_key(register_key, notif.root_key_wire)
-        return Credentials(device_address=device_address, root_id=notif.root_id, root_key=root_key, qr_prefix=prefix)
+        # register_key we just generated for the RSA encryption. From here on the
+        # drive may have registered us even if its answer never arrives.
+        challenge = self._challenge()
+        answers = await self._request(
+            build_register_root_frame(register_key, challenge),
+            lambda n: n.notif_type == NOTIF_ROOT_KEY,
+            timeout,
+            "registering (waiting for the root key)",
+            outcome_unknown=True,
+        )
+        root = answers[-1]
+        return Credentials(
+            device_address=device_address,
+            root_id=root.root_id,
+            root_key=derive_root_key(register_key, root.root_key_wire),
+            qr_prefix=qr.prefix,
+        )
 
     async def open_channel(self, credentials: Credentials, channel: int = 1) -> None:
         """Sends a signed channel command (phase 2, e.g. open/close the gate).
         Uses the challenge from the most recently received signed notification;
-        call `wait_for_any_notification()` first if none is available yet."""
-        challenge = self._last_signed.challenge if self._last_signed else bytes(8)
+        call `wait_for_any_notification()` first, otherwise ChallengeMissing."""
+        challenge = self._challenge()
         frame = build_switch_relais_frame(credentials.root_id, channel, credentials.root_key, challenge)
-        await self._write_chunked(frame)
+        await self._write_chunked(frame, f"sending channel command {channel}", outcome_unknown=True)
 
     async def read_properties(
         self, credentials: Credentials, menu_groups: Sequence[int] | None = None, timeout: float = 10.0
@@ -242,14 +325,13 @@ class HoermannClient:
         batches = [None] if menu_groups is None else batch_menu_groups_for_selected_properties(menu_groups)
         results: dict[int, int] = {}
         for batch in batches:
-            challenge = self._last_signed.challenge if self._last_signed else bytes(8)
+            challenge = self._challenge()
             if batch is None:
                 frame = build_get_properties_frame(credentials.root_id, credentials.root_key, challenge)
             else:
                 frame = build_get_selected_properties_frame(credentials.root_id, batch, credentials.root_key, challenge)
-            await self._write_chunked(frame)
-            notifications = await self._collect_signed_until(
-                lambda n: n.notif_type == NOTIF_PROPERTIES_LIST_END, timeout
+            notifications = await self._request(
+                frame, lambda n: n.notif_type == NOTIF_PROPERTIES_LIST_END, timeout, "reading settings"
             )
             for notif in notifications:
                 if notif.properties:
@@ -270,13 +352,16 @@ class HoermannClient:
         items = list(settings.items())
         for i in range(0, len(items), 4):
             batch: list[tuple[int, int]] = items[i : i + 4]
-            challenge = self._last_signed.challenge if self._last_signed else bytes(8)
+            challenge = self._challenge()
             frame = build_set_properties_frame(credentials.root_id, batch, credentials.root_key, challenge)
-            await self._write_chunked(frame)
-            notifications = await self._collect_signed_until(
-                lambda n: n.notif_type in (NOTIF_PROPERTY_ACCEPTED, NOTIF_PROPERTIES_INVALID), timeout
+            notifications = await self._request(
+                frame,
+                lambda n: n.notif_type in (NOTIF_PROPERTY_ACCEPTED, NOTIF_PROPERTIES_INVALID),
+                timeout,
+                "writing settings",
+                outcome_unknown=True,
             )
-            if notifications and notifications[-1].notif_type == NOTIF_PROPERTIES_INVALID:
+            if notifications[-1].notif_type == NOTIF_PROPERTIES_INVALID:
                 raise PropertiesRejected(f"Drive rejected property batch {batch}")
 
     async def read_log(self, credentials: Credentials, timeout: float = 15.0) -> list[tuple[int, int, bytes]]:
@@ -290,10 +375,9 @@ class HoermannClient:
         IMPULS_WITH_CLOCK from a channel toggle a few seconds later - both plausible and
         matching the actual session timeline), newest first.
         """
-        challenge = self._last_signed.challenge if self._last_signed else bytes(8)
+        challenge = self._challenge()
         frame = build_get_log_frame(credentials.root_id, credentials.root_key, challenge)
-        await self._write_chunked(frame)
-        notifications = await self._collect_signed_until(lambda n: n.notif_type == NOTIF_LOG_END, timeout)
+        notifications = await self._request(frame, lambda n: n.notif_type == NOTIF_LOG_END, timeout, "reading the log")
         return [n.log_entry for n in notifications if n.log_entry is not None]
 
     async def read_service_data(self, credentials: Credentials, timeout: float = 15.0) -> dict[int, int]:
@@ -307,10 +391,11 @@ class HoermannClient:
         (wire byte 17 mislabeled as "ENGINE_RUNTIME" instead of the correct
         "ELEMENTS_COUNTER" mapping) was caught.
         """
-        challenge = self._last_signed.challenge if self._last_signed else bytes(8)
+        challenge = self._challenge()
         frame = build_read_service_data_frame(credentials.root_id, credentials.root_key, challenge)
-        await self._write_chunked(frame)
-        notifications = await self._collect_signed_until(lambda n: n.notif_type == NOTIF_SERVICE_DATA_END, timeout)
+        notifications = await self._request(
+            frame, lambda n: n.notif_type == NOTIF_SERVICE_DATA_END, timeout, "reading the service data"
+        )
         results: dict[int, int] = {}
         for notif in notifications:
             if notif.service_data:
