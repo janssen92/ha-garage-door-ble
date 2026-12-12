@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
-import time
 from collections.abc import Iterator
 from unittest.mock import MagicMock, patch
 
@@ -25,7 +24,6 @@ from custom_components.garage_door_ble.const import (
     CONF_ROOT_ID,
     CONF_ROOT_KEY,
     DOMAIN,
-    STATUS_PACKET_TTL,
 )
 from custom_components.garage_door_ble.drive_lib import ChallengeMissing
 from custom_components.garage_door_ble.drive_lib import client as client_module
@@ -43,10 +41,10 @@ from .conftest import (
 )
 
 
-def _window(serial: int = SERIAL_V2, *, open_: bool = True) -> tuple[bytes, bytes]:
+def _window(serial: int = SERIAL_V2, *, status_bit6: bool = True) -> tuple[bytes, bytes]:
     """The drive's two packets: the long one with the serial number, the short
-    one with the pairing window."""
-    return long_packet(serial=serial), short_packet(serial=serial, pairing_window=open_)
+    one with the status flags. Real paired drives send status bit 6 all the time."""
+    return long_packet(serial=serial), short_packet(serial=serial, status_bit6=status_bit6)
 
 
 # The simulated drive's v2 QR texts carry SERIAL_V2, so its advertisement must too.
@@ -418,16 +416,14 @@ async def test_qr_of_another_drive(hass: HomeAssistant, drive: SimDrive) -> None
     assert drive.connections == 0
 
 
-async def test_pairing_window_closed_per_advertisement(hass: HomeAssistant, drive: SimDrive) -> None:
-    flow_id = await _to_pairing(hass, _window(open_=False))
-    result = await _enter(hass, flow_id, drive.qr_text())
-    assert result["errors"] == {"base": "pairing_window_closed"}
-    assert drive.connections == 0
-
-    # The user presses the Bluetooth button and tries again; only the short packet changes.
-    await _advertise(hass, OPEN_WINDOW[1:])
+@pytest.mark.parametrize("status_bit6", [False, True])
+async def test_status_bit6_does_not_decide_pairing(hass: HomeAssistant, drive: SimDrive, status_bit6: bool) -> None:
+    """The app calls the bit "admins can be taught", but drives send it while they
+    refuse a pairing - only the drive itself can tell, so it always gets asked."""
+    flow_id = await _to_pairing(hass, _window(status_bit6=status_bit6))
     result = await _enter(hass, flow_id, drive.qr_text())
     assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert drive.connections == 1
 
 
 async def test_drive_does_not_answer(hass: HomeAssistant, drive: SimDrive, monkeypatch) -> None:
@@ -503,7 +499,7 @@ async def test_unexpected_drive_error(hass: HomeAssistant, drive: SimDrive) -> N
 async def test_reconfigure_without_advertisement(
     hass: HomeAssistant, entry_sensors_only: MockConfigEntry, drive: SimDrive
 ) -> None:
-    """Nothing seen yet: the pairing window is unknown, so the drive gets asked."""
+    """Nothing seen yet: the drive gets asked anyway."""
     result = await entry_sensors_only.start_reconfigure_flow(hass)
     result = await _enter(hass, result["flow_id"], drive.qr_text())
     assert result["reason"] == "paired"
@@ -516,19 +512,6 @@ async def test_root_key_lost_after_registering(hass: HomeAssistant, drive: SimDr
     result = await _enter(hass, flow_id, drive.qr_text())
     assert result["errors"] == {"base": "outcome_unknown"}
     assert len(drive.keys) == 1
-
-
-async def test_old_status_packet_does_not_block_pairing(hass: HomeAssistant, drive: SimDrive) -> None:
-    """Found while the window was closed; since then the idle drive sent only its
-    long packet. The user pressed the Bluetooth button meanwhile - ask the drive."""
-    flow_id = await _to_pairing(hass, _window(open_=False))
-    result = await _enter(hass, flow_id, drive.qr_text())
-    assert result["errors"] == {"base": "pairing_window_closed"}  # the closed window was seen
-    await _advertise(hass, OPEN_WINDOW[:1])
-    later = time.monotonic() + STATUS_PACKET_TTL
-    with patch("custom_components.garage_door_ble.config_flow.time.monotonic", return_value=later):
-        result = await _enter(hass, flow_id, drive.qr_text())
-    assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
 async def test_qr_text_with_a_broken_key(hass: HomeAssistant, drive: SimDrive) -> None:

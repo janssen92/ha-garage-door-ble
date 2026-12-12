@@ -9,12 +9,15 @@ Other drives with BlueSecur may differ — reports welcome.
 - Position in percent: closed = 0 %, ventilation position = 11 %, open = 100 %.
 - During a run the position comes live (e.g. 81 → 96 → 100 %) with `in_action=True`, afterwards `False`.
 - The light has **no state** in the advertisement (on and off are byte-identical).
-- The state is split into two packets: a short status packet (product, moving, low battery, pairing window, …)
+- The state is split into two packets: a short status packet (product, moving, low battery, …)
   in the advertisement itself and a long packet (position, maintenance, serial) as **scan response**. A passive
   scanner (Home Assistant's default for proxies) sees only the short one from a resting drive; the long one needs an
   active scan - **also during a run**: passively, a run shows only as two status packets, "moving" at the start and
   "idle" at the end, without a single position in between. A full run took 18 s up and 22 s down.
-- Also advertised: whether an admin is paired, whether the pairing window is open, and a protection bit.
+- Also advertised: whether an admin is paired, and two bits of unclear meaning: 0x10 (named protection in the
+  app) and 0x20 (named "admins can be taught"). 0x20 was read as "pairing window open", but all paired drives here
+  send it permanently, also one that refused a pairing until its Bluetooth reset. The integration does not use it;
+  `status_bit6` in the diagnostics shows it. Whether the drive accepts a pairing, only the drive itself can tell.
 
 ## Channels (needs the door key from pairing)
 
@@ -42,8 +45,13 @@ There are no channels above 6 in the protocol; the library refuses them.
   plus the drive's **public** RSA key in Base64. It is not a secret in the strict sense; the secret is the
   door key the integration gets when pairing.
 - Pairing by QR code works **only once**. If an admin is already paired (for example the BlueSecur app),
-  the drive rejects a new registration right after the first packet, even when it reports the pairing
-  window as open. Only a **Bluetooth reset** frees it again.
+  the drive rejects a new registration right after the first packet, whatever its advertisement says. Only a
+  **Bluetooth reset** frees it again.
+- On a paired drive the Bluetooth button only turns Bluetooth off and on (symbol off / steady); it does not open a
+  pairing mode, and holding it changes nothing. The flashing symbol (5-minute pairing mode) was seen only after a
+  reset. Nothing in the advertisement changes in either mode, so the integration cannot tell them apart.
+- The manual allows one more admin, handed out by the first one in the app ("admin key"). That would fit the
+  name of status bit 0x20 ("admins can be taught") and why paired drives send it all the time - unconfirmed.
 - The drive disconnects with reason `0x3b` in general (also when idle); it is not proof of wrong connection
   parameters.
 

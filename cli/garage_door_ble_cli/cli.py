@@ -52,7 +52,6 @@ from drive_lib import (
     DriveMenuTable,
     DriveUnreachable,
     NoAcknowledgement,
-    PairingWindowClosed,
     QrFormatError,
     QrSerialMismatch,
     QrText,
@@ -128,7 +127,7 @@ async def cmd_scan(args) -> None:
             print(f"  QR code known:          {qr_status}")
         if info.admin_teached is not None:
             print(f"  Admin taught:           {info.admin_teached}")
-            print(f"  New registration ok:    {info.admins_can_be_teached}")
+            print(f"  Status bit 6 (unclear): {info.status_bit6}")
             print(f"  Protection active:      {info.protection_active}")
             print(f"  Clock set:              {info.clock_time_set}")
             print(f"  In motion:              {info.in_action}")
@@ -201,17 +200,11 @@ async def cmd_register(args) -> None:
     async with _open_radio(args) as radio:
         drive = await _find_drive(args, radio)
         qr_text = _qr_for_drive(args, drive)
-        if drive.admins_can_be_teached is False:
-            raise PairingWindowClosed
-        if drive.admins_can_be_teached is None:
-            log("The drive didn't advertise whether it accepts a registration, trying anyway.")
 
         async with _connected(radio, args.address) as client:
             log("Sending registration...")
             try:
-                credentials = await client.register(
-                    qr_text, args.address, pairing_window_open=drive.admins_can_be_teached
-                )
+                credentials = await client.register(qr_text, args.address)
             except (DriveDisconnected, NoAcknowledgement) as exc:
                 if exc.outcome_unknown:
                     log("The drive may be registered without us having its key. Check 'scan' before trying again.")

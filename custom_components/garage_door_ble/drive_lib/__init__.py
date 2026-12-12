@@ -28,7 +28,6 @@ from .errors import (
     DriveError,
     DriveUnreachable,
     NoAcknowledgement,
-    PairingWindowClosed,
     PropertiesRejected,
     RegistrationRejected,
 )
@@ -84,7 +83,6 @@ __all__ = [
     "MenuParameter",
     "MenuSetting",
     "NoAcknowledgement",
-    "PairingWindowClosed",
     "PropertiesRejected",
     "QrFormatError",
     "QrSerialMismatch",

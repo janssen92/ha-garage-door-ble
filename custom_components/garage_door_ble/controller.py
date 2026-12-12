@@ -127,16 +127,14 @@ class DriveController:
             raise _command_failed(self.address, exc) from exc
 
 
-async def async_register(
-    hass: HomeAssistant, address: str, name: str, qr_text: str, *, pairing_window_open: bool | None
-) -> Credentials:
+async def async_register(hass: HomeAssistant, address: str, name: str, qr_text: str) -> Credentials:
     """Pairing over Home Assistant's Bluetooth: the drive's QR text in, the
     Tor-Schlüssel out. Raises the library's errors (QrFormatError,
-    PairingWindowClosed, RegistrationRejected, NoAcknowledgement,
+    RegistrationRejected, NoAcknowledgement,
     DriveDisconnected, DriveUnreachable ...) so the config flow can name the cause."""
 
     async def register(drive: DriveClient) -> Credentials:
-        return await drive.register(qr_text, address, pairing_window_open=pairing_window_open)
+        return await drive.register(qr_text, address)
 
     return await _async_connected(hass, address, name, register, within=PAIRING_TIMEOUT)
 

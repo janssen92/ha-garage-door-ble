@@ -36,7 +36,7 @@ def full_payload(
     moving: bool = False,
     low_battery: bool = False,
     serial: int = SERIAL,
-    pairing_window: bool = False,
+    status_bit6: bool = False,
 ) -> bytes:
     """Both advertisement packets back to back (without the company id), laid out
     like hoermoles-ble's own test vectors: [product_id][product_class][status]
@@ -44,7 +44,7 @@ def full_payload(
     data = bytearray(25)
     data[0] = 2  # product_id
     data[1] = 2  # product_class
-    data[2] = 0b00001101 | (0b01000000 if moving else 0) | (0b00100000 if pairing_window else 0)
+    data[2] = 0b00001101 | (0b01000000 if moving else 0) | (0b00100000 if status_bit6 else 0)
     data[3] = 0b00000100 if low_battery else 0
     data[7] = int(position * 2)
     data[15:23] = serial.to_bytes(8, "little")

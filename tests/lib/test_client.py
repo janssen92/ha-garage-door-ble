@@ -15,7 +15,6 @@ from custom_components.garage_door_ble.drive_lib.errors import (
     ChallengeMissing,
     DriveDisconnected,
     NoAcknowledgement,
-    PairingWindowClosed,
     PropertiesRejected,
     RegistrationRejected,
 )
@@ -208,14 +207,6 @@ async def test_register_drive_disconnects_after_register_root():
         await _register(respond)
     assert err.value.reason is None
     assert err.value.outcome_unknown
-
-
-async def test_register_closed_pairing_window_sends_nothing():
-    transport = FakeTransport()
-    async with DriveClient(transport) as client:
-        with pytest.raises(PairingWindowClosed):
-            await client.register(_make_qr_text()[0], "AA:BB:CC:DD:EE:FF", pairing_window_open=False)
-    assert transport.written == []
 
 
 async def test_register_keeps_a_root_key_followed_by_other_events():

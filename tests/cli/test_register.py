@@ -84,10 +84,10 @@ class FakeDrive(BleTransport):
 
 
 class FakeRadio:
-    def __init__(self, drive, window_open=True, serial=SERIAL, has_admin=False):
+    def __init__(self, drive, status_bit6=True, serial=SERIAL, has_admin=False):
         self.drive = drive
         self.transports = 0
-        status = 0b00000101 | (0b00100000 if window_open else 0) | (0b00001000 if has_admin else 0)
+        status = 0b00000101 | (0b00100000 if status_bit6 else 0) | (0b00001000 if has_admin else 0)
         self._payloads = [bytes([1, 2, status, 0, 0, 0]), bytes(9) + serial.to_bytes(8, "little")]
 
     def scanner_factory(self, detection_callback, adapter=None):
@@ -159,7 +159,6 @@ def test_register_with_saved_qr_text(run, tmp_path):
 @pytest.mark.parametrize(
     ("radio_kwargs", "address", "message"),
     [
-        ({"window_open": False}, ADDRESS, "not accepting a new registration"),
         ({"serial": SERIAL + 1}, ADDRESS, "belongs to drive"),
         ({}, "11:22:33:44:55:66", "not found"),
     ],
@@ -171,6 +170,12 @@ def test_register_stops_before_connecting(run, qr_file, capsys, radio_kwargs, ad
     assert err.value.code == 1
     assert message in capsys.readouterr().err
     assert radio.transports == 0
+
+
+def test_register_ignores_status_bit6(run, qr_file, tmp_path):
+    """Its meaning is unclear: drives send it while they refuse a pairing, so only the drive can tell."""
+    run(FakeRadio(FakeDrive(), status_bit6=False), *_register(qr_file))
+    assert Credentials.load_for_device(ADDRESS, tmp_path).root_id == 42
 
 
 def test_register_does_not_replace_a_key(run, qr_file, tmp_path):

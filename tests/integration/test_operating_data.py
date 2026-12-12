@@ -7,9 +7,9 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 from sim_drive import SimDrive
@@ -29,7 +29,6 @@ from custom_components.garage_door_ble.operating_data import (
     OperatingData,
     operating_data,
 )
-from custom_components.garage_door_ble.pairing_watch import issue_id
 
 from .conftest import ADDRESS, inject, long_packet, short_packet
 
@@ -297,75 +296,33 @@ async def test_sensors_only_entry_reads_nothing(hass: HomeAssistant, entry_senso
     assert hass.states.get("sensor.garage_signal_strength") is not None
 
 
-# -- pairing window -------------------------------------------------------------
+# -- status bit 6, once read as "pairing window open" ------------------------------
 
 
-async def test_open_pairing_window_of_a_paired_drive_is_a_repair(
-    hass: HomeAssistant, entry_with_key: MockConfigEntry
+@pytest.mark.parametrize("paired", [True, False])
+async def test_the_pairing_window_warning_and_sensor_are_gone(
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, entity_registry: er.EntityRegistry, paired: bool
 ) -> None:
-    issues = ir.async_get(hass)
-    with patch(READ, AsyncMock(return_value=({}, []))):
-        await _setup(hass, entry_with_key)
-        inject(hass, long_packet())
-        await hass.async_block_till_done()
-        assert issues.async_get_issue(DOMAIN, issue_id(entry_with_key)) is None  # not known yet
-
-        inject(hass, short_packet(pairing_window=True))
-        await hass.async_block_till_done()
-        issue = issues.async_get_issue(DOMAIN, issue_id(entry_with_key))
-        assert issue is not None
-        assert issue.severity is ir.IssueSeverity.ERROR
-        assert issue.translation_placeholders == {"name": "Garage"}
-
-        inject(hass, long_packet(position=50))  # the long packet alone says nothing about it
-        await hass.async_block_till_done()
-        assert issues.async_get_issue(DOMAIN, issue_id(entry_with_key)) is not None
-
-        inject(hass, short_packet(pairing_window=False))
-        await hass.async_block_till_done()
-        assert issues.async_get_issue(DOMAIN, issue_id(entry_with_key)) is None
-
-
-async def test_reload_keeps_the_repair_disabling_ends_it(hass: HomeAssistant, entry_with_key: MockConfigEntry) -> None:
-    issues = ir.async_get(hass)
-    with patch(READ, AsyncMock(return_value=({}, []))):
-        await _setup(hass, entry_with_key)
-        inject(hass, long_packet())
-        inject(hass, short_packet(pairing_window=True))
-        await hass.async_block_till_done()
-        assert issues.async_get_issue(DOMAIN, issue_id(entry_with_key)) is not None
-        assert await hass.config_entries.async_reload(entry_with_key.entry_id)
-        await hass.async_block_till_done()
-        assert issues.async_get_issue(DOMAIN, issue_id(entry_with_key)) is not None
-        await hass.config_entries.async_set_disabled_by(entry_with_key.entry_id, ConfigEntryDisabler.USER)
-        await hass.async_block_till_done()
-    assert issues.async_get_issue(DOMAIN, issue_id(entry_with_key)) is None
-
-
-async def test_removing_the_entry_removes_the_repair(hass: HomeAssistant, entry_with_key: MockConfigEntry) -> None:
-    with patch(READ, AsyncMock(return_value=({}, []))):
-        await _setup(hass, entry_with_key)
-        inject(hass, long_packet())
-        inject(hass, short_packet(pairing_window=True))
-        await hass.async_block_till_done()
-        assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id(entry_with_key)) is not None
-        await hass.config_entries.async_remove(entry_with_key.entry_id)
-    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id(entry_with_key)) is None
-
-
-async def test_sensors_only_drive_warns_not(hass: HomeAssistant, entry_sensors_only: MockConfigEntry) -> None:
-    """Not paired: an open window is expected, the binary sensor shows it."""
+    """Drives send the bit all the time, also while they refuse a pairing: earlier
+    versions warned about nothing. Their repair and binary sensor are cleaned up."""
+    if not paired:
+        hass.config_entries.async_update_entry(entry_with_key, data={})
+    issue = f"pairing_window_open_{entry_with_key.entry_id}"
     ir.async_create_issue(
-        hass,
+        hass, DOMAIN, issue, is_fixable=False, severity=ir.IssueSeverity.ERROR, translation_key="pairing_window_open"
+    )
+    entity_registry.async_get_or_create(
+        "binary_sensor",
         DOMAIN,
-        issue_id(entry_sensors_only),
-        is_fixable=False,
-        severity=ir.IssueSeverity.ERROR,
-        translation_key="pairing_window_open",
-    )  # left over from before the key was dropped
-    await _setup(hass, entry_sensors_only)
-    inject(hass, short_packet(pairing_window=True))
-    inject(hass, long_packet())
-    await hass.async_block_till_done()
-    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id(entry_sensors_only)) is None
-    assert hass.states.get("binary_sensor.garage_pairing_window_open").state == "on"
+        f"{ADDRESS}_admins_can_be_teached",
+        config_entry=entry_with_key,
+        suggested_object_id="garage_pairing_window_open",
+    )
+    with patch(READ, AsyncMock(return_value=({}, []))):
+        await _setup(hass, entry_with_key)
+        inject(hass, short_packet(status_bit6=True))
+        inject(hass, long_packet())
+        await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue) is None
+    assert entity_registry.async_get_entity_id("binary_sensor", DOMAIN, f"{ADDRESS}_admins_can_be_teached") is None
+    assert hass.states.get("binary_sensor.garage_pairing_window_open") is None

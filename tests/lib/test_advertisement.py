@@ -32,7 +32,7 @@ def _make_full_payload(product_id: int, product_class: int, serial_no: int = 123
     data[0] = product_id
     data[1] = product_class
     # status_byte (offset 2 within this slice, data[4] in the full company-ID-prefixed buffer):
-    # bit1 is_blue_secur, bit3 clock_time_set, bit4 admin_teached, bit6 admins_can_be_teached,
+    # bit1 is_blue_secur, bit3 clock_time_set, bit4 admin_teached, bit6 status_bit6,
     # bit8 opening_time
     data[2] = 0b10101101
     # product_data[1]: bit1 warning_time, bit3 low_battery, bit7 clear (teached_control=True), bit8 vacation_mode
@@ -127,14 +127,14 @@ def test_from_scan_uses_the_latest_version_of_each_packet():
     """Status or position changed during the scan: every packet length shows up twice."""
     old = _make_full_payload(1, 2)[:23]  # 6 + 17 bytes, as on air
     new = bytearray(old)
-    new[2] ^= 0b00100000  # pairing window closed
+    new[2] ^= 0b00100000  # status bit 6 (meaning unclear)
     new[7] = 20  # position 10 %
     new = bytes(new)
 
     short_changed = AdvertisementInfo.from_scan("AA:BB:CC:DD:EE:FF", -60, [old[:6], old[6:], new[:6]])
     assert short_changed.serial_no == 123456789
     assert short_changed.opening_progress_percent == 40.0
-    assert short_changed.admins_can_be_teached is False
+    assert short_changed.status_bit6 is False
 
     long_changed = AdvertisementInfo.from_scan("AA:BB:CC:DD:EE:FF", -60, [old[:6], old[6:], new[6:]])
     assert long_changed.serial_no == 123456789
@@ -143,7 +143,7 @@ def test_from_scan_uses_the_latest_version_of_each_packet():
     only_long = AdvertisementInfo.from_scan("AA:BB:CC:DD:EE:FF", -60, [old[6:], new[6:]], product_class=2)
     assert only_long.serial_no == 123456789
     assert only_long.opening_progress_percent == 10.0
-    assert only_long.admins_can_be_teached is None
+    assert only_long.status_bit6 is None
 
 
 def test_from_scan_full_supramatic_payload():
@@ -159,7 +159,7 @@ def test_from_scan_full_supramatic_payload():
     assert info.clock_time_set is True
     assert info.admin_teached is True
     assert info.protection_active is False
-    assert info.admins_can_be_teached is True
+    assert info.status_bit6 is True
     assert info.in_action is False
     assert info.opening_time is True
     assert info.warning_time is True

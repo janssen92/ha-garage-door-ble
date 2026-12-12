@@ -13,7 +13,7 @@ Home-Assistant-Integration für Garagentorantriebe mit **Hörmann BlueSecur**-Bl
 
 Ohne Koppeln (aus dem Bluetooth-Advertisement des Antriebs):
 
-- Position, fährt, Kopplungsfenster, Wartung, Urlaubs- und Notbetrieb
+- Position, fährt, Wartung, Urlaubs- und Notbetrieb
 - **Alarm „Tor offen“** je Tor: Hinweis beim Lüften, Warnung nach 2 min, Alarm nach 5 min, alle 5 min wiederholt,
   bis quittiert oder zu. Alles je Tor einstellbar, übersteht Neustarts.
 

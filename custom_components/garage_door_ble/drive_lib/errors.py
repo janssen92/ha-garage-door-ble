@@ -66,17 +66,6 @@ class ChallengeMissing(DriveError):
         super().__init__("The drive sent no challenge, so no command can be signed. Nothing was sent.")
 
 
-class PairingWindowClosed(DriveError):
-    """The drive doesn't accept a new registration (advertisement bit
-    AdminsCanBeTeached is False). Nothing was sent."""
-
-    def __init__(self) -> None:
-        super().__init__(
-            "The drive is not accepting a new registration. "
-            "It must be put back into pairing mode first (Bluetooth reset: menu 19, parameter 02)."
-        )
-
-
 class RegistrationRejected(DriveError):
     """The drive answered the registration with an error status."""
 

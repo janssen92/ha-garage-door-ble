@@ -13,7 +13,7 @@ Home Assistant integration for garage door drives with **Hörmann BlueSecur** Bl
 
 Without pairing (from the drive's Bluetooth advertisement):
 
-- Position, moving, pairing window, maintenance, vacation and emergency mode
+- Position, moving, maintenance, vacation and emergency mode
 - The position comes only as a scan response, which Home Assistant's mostly passive Bluetooth scanning does not
   request. So the integration asks for active scans: during every run, after start-up, every 5 min (adjustable
   under *Configure*, with the trade-offs explained there) and on the "Query position" button.
