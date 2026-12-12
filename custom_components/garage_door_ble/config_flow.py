@@ -210,6 +210,8 @@ class DriveConfigFlow(ConfigFlow, domain=DOMAIN):
         self._discovered = self._unconfigured_drives()
         if not self._discovered:
             return self.async_show_form(step_id="none_found", data_schema=probatio.Schema({}))
+        if len(self._discovered) == 1:  # nothing to tell apart
+            return await self._async_take(next(iter(self._discovered.values())))
         return self.async_show_menu(
             step_id="user",
             menu_options=["identify", "pick"],
@@ -287,12 +289,7 @@ class DriveConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_pick(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """The fallback: the list of drives in range."""
         if user_input is not None:
-            address = user_input[CONF_ADDRESS]
-            await self.async_set_unique_id(address, raise_on_progress=False)
-            self._abort_if_unique_id_configured()
-            self._address = address
-            self._advertisement.add(self._discovered[address])
-            return await self.async_step_choose()
+            return await self._async_take(self._discovered[user_input[CONF_ADDRESS]])
         self._discovered = self._unconfigured_drives()  # minutes may have passed since the user step
         if not self._discovered:
             return await self.async_step_user()
@@ -301,6 +298,13 @@ class DriveConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="pick",
             data_schema=probatio.Schema({probatio.Required(CONF_ADDRESS): probatio.In(choices)}),
         )
+
+    async def _async_take(self, service_info: BluetoothServiceInfoBleak) -> ConfigFlowResult:
+        await self.async_set_unique_id(service_info.address, raise_on_progress=False)
+        self._abort_if_unique_id_configured()
+        self._address = service_info.address
+        self._advertisement.add(service_info)
+        return await self.async_step_choose()
 
     async def async_step_choose(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return self.async_show_menu(
