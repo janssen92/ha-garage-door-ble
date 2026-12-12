@@ -127,7 +127,8 @@ class FakeRadio:
 
 
 class Run(Protocol):
-    def __call__(self, radio: FakeRadio, *argv: str) -> None: ...
+    def __call__(self, radio: FakeRadio, *argv: str) -> None:
+        """Runs the CLI with `argv` against `radio`."""
 
 
 @pytest.fixture

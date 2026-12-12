@@ -51,9 +51,9 @@
     "error": {
       "qr_invalid": "That is not the text of the drive's QR code (version 2 or 3), or it is incomplete.",
       "qr_wrong_drive": "This QR code belongs to a different drive.",
-      "pairing_window_closed": "The drive does not accept a new pairing. Mostly it is already paired: do the Bluetooth reset (steps above), then try again while the Bluetooth symbol blinks. On a paired drive the Bluetooth button only turns Bluetooth off and on.",
+      "pairing_window_closed": "The drive does not accept a new pairing. Mostly it is already paired (app, Home Assistant, a tool). Try once more close to the drive; if it refuses again, do the Bluetooth reset (steps above; it also ends the access of the app and other Bluetooth users) and try again while the Bluetooth symbol blinks. On a paired drive the Bluetooth button only turns Bluetooth off and on.",
       "registration_rejected": "The drive refused the pairing: {error}",
-      "disconnected": "The drive dropped the connection before handing out a key: {error} Mostly it is already paired: do the Bluetooth reset (steps above), then try again.",
+      "disconnected": "The drive dropped the connection before handing out a key: {error} Try once more close to the drive. If it drops again, it is mostly already paired: do the Bluetooth reset (steps above; it also ends the access of the app and other Bluetooth users), then try again.",
       "outcome_unknown": "The drive did not confirm the pairing: {error} It may have handed out a key that never arrived. Try again; if the drive refuses, a Bluetooth reset is needed first (steps above).",
       "cannot_connect": "The drive cannot be reached: {error} A Bluetooth adapter or proxy that can connect must be in range.",
       "unknown": "Pairing failed: {error}"
