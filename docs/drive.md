@@ -9,6 +9,10 @@ Other drives with BlueSecur may differ — reports welcome.
 - Position in percent: closed = 0 %, ventilation position = 11 %, open = 100 %.
 - During a run the position comes live (e.g. 81 → 96 → 100 %) with `in_action=True`, afterwards `False`.
 - The light has **no state** in the advertisement (on and off are byte-identical).
+- The state is split into two packets: a short status packet (product, moving, low battery, pairing window, …)
+  in the advertisement itself and a long packet (position, maintenance, serial) as **scan response**. A passive
+  scanner (Home Assistant's default for proxies) sees only the short one from a resting drive; the long one needs an
+  active scan or comes along while the door runs.
 - Also advertised: whether an admin is paired, whether the pairing window is open, and a protection bit.
 
 ## Channels (needs the door key from pairing)
