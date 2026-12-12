@@ -12,7 +12,7 @@ dev = [
     # CLI over the ESPHome BT proxy (cli/garage_door_ble_cli/radio.py)
     "bleak-esphome>=4.1",
     "cryptography>=42",
-    "pytest-homeassistant-custom-component==0.13.374",
+    "pytest-homeassistant-custom-component==0.13.375",
     # requirements of the usb integration, which bluetooth depends on
     "aiousbwatcher==1.1.2",
     "serialx==1.11.0",
