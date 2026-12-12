@@ -28,7 +28,15 @@ from custom_components.garage_door_ble.const import (
     MENU_AFTERGLOW,
     RUN_SCAN_DURATION,
 )
-from custom_components.garage_door_ble.door import Command, Decision, DoorState, afterglow_seconds, decide, door_state
+from custom_components.garage_door_ble.door import (
+    Command,
+    Decision,
+    DoorState,
+    afterglow_seconds,
+    decide,
+    door_state,
+    reject_reason,
+)
 from custom_components.garage_door_ble.drive_lib.errors import DriveDisconnected
 from custom_components.garage_door_ble.drive_lib.menu_settings import menu_setting_for_number, menu_table_for_product
 
@@ -73,6 +81,21 @@ def test_decision_table(state: DoorState, command: Command, expected: Decision) 
 )
 def test_door_state(position, moving, in_flight, expected) -> None:
     assert door_state(position, moving, in_flight) is expected
+
+
+@pytest.mark.parametrize(
+    ("state", "product_class", "expected"),
+    [
+        (DoorState.MOVING, 2, "door_moving"),
+        (DoorState.UNKNOWN, 2, "state_unknown"),
+        (DoorState.UNKNOWN, None, "state_unknown"),
+        # Only class 2 sends its position: other drives never get a known state.
+        (DoorState.UNKNOWN, 1, "unsupported_drive"),
+        (DoorState.MOVING, 1, "door_moving"),
+    ],
+)
+def test_reject_reason(state: DoorState, product_class: int | None, expected: str) -> None:
+    assert reject_reason(state, product_class) == expected
 
 
 # -- against a set-up entry ----------------------------------------------------

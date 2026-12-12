@@ -200,6 +200,9 @@
     "state_unknown": {
       "message": "The door's state is not known yet (no advertisement received). Try again in a moment."
     },
+    "unsupported_drive": {
+      "message": "The drive does not report its position, so the door can't be controlled safely. Only drives with product class 2 (SupraMatic 4) are supported."
+    },
     "not_started": {
       "message": "The command was sent, but the door did not start moving."
     },

@@ -43,7 +43,12 @@ from .const import (
 )
 from .controller import DriveController
 from .coordinator import DriveCoordinator
-from .drive_lib.menu_settings import MenuSetting, menu_setting_for_number, menu_table_for_product
+from .drive_lib.menu_settings import (
+    SUPRAMATIC_E4_PRODUCT_CLASS,
+    MenuSetting,
+    menu_setting_for_number,
+    menu_table_for_product,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -112,6 +117,16 @@ def afterglow_seconds(setting: MenuSetting, value: int | None) -> float | None:
     if match := re.match(r"(\d+) Sek", parameter.text):
         return float(match.group(1))
     return 0.0 if parameter.text == "Deaktiviert" else None
+
+
+def reject_reason(state: DoorState, product_class: int | None) -> str:
+    """Why a command is refused. A drive of another product class never sends its
+    position, so its state stays unknown - waiting would not help."""
+    if state is DoorState.MOVING:
+        return "door_moving"
+    if product_class is not None and product_class != SUPRAMATIC_E4_PRODUCT_CLASS:
+        return "unsupported_drive"
+    return "state_unknown"
 
 
 def _error(key: str) -> HomeAssistantError:
@@ -186,7 +201,7 @@ class Door:
         if decision is Decision.IGNORE:
             return
         if decision is Decision.REJECT:
-            raise _error("door_moving" if self.state is DoorState.MOVING else "state_unknown")
+            raise _error(reject_reason(self.state, self._coordinator.product_class))
         start = await self._async_send(command)
         assert start is not None  # nothing to say no
         if not await self._async_wait_for(lambda: self._runs_since(start), START_CONFIRM_TIMEOUT):

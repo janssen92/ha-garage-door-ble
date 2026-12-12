@@ -200,6 +200,9 @@
     "state_unknown": {
       "message": "Der Zustand des Tors ist noch unbekannt (kein Advertisement empfangen). Bitte gleich noch einmal versuchen."
     },
+    "unsupported_drive": {
+      "message": "Der Antrieb meldet keine Position, daher lässt sich das Tor nicht sicher steuern. Unterstützt werden nur Antriebe der Produktklasse 2 (SupraMatic 4)."
+    },
     "not_started": {
       "message": "Der Befehl wurde gesendet, aber das Tor ist nicht losgefahren."
     },
