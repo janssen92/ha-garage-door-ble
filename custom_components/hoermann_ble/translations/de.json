@@ -17,7 +17,7 @@
       },
       "pair": {
         "title": "{name} koppeln",
-        "description": "Text des QR-Codes vom Typenschild des Antriebs eingeben (mit einer QR-App scannen und den Text kopieren). Der Antrieb muss im Kopplungsmodus sein: Bluetooth-Taste am Antrieb drücken; nach einem Bluetooth-Reset (Menü 19, Parameter 02) ist er es.",
+        "description": "Text des QR-Codes vom Typenschild des Antriebs eingeben (mit einer QR-App scannen und den Text kopieren).\n\nDer Antrieb muss im Kopplungsmodus sein: Bluetooth-Taste drücken, das Bluetooth-Symbol blinkt dann 5 Minuten. Koppeln geht nur einmal. Ist der Antrieb schon gekoppelt (andere App, Home Assistant, ein Werkzeug), vorher den Bluetooth-Reset machen; er löscht alle Bluetooth-Schlüssel, Handsender gehen weiter. Andere Antriebe: siehe deren Anleitung. SupraMatic 4:\n1. PRG 5 s halten, bis `00` leuchtet.\n2. Mit ▲ zu Menü `19`, PRG 1 × drücken: `00` blinkt.\n3. Mit ▲ auf `02` (Bluetooth). **Nicht `04`**, das löscht auch die Handsender, und nicht `01`.\n4. PRG 5 s halten: `02` blinkt, dann schnell, dann leuchtet `19`. Loslassen.\n5. Mit ▼ zu `00`, PRG 1 × drücken.\n6. Bluetooth-Taste drücken, falls das Symbol nicht blinkt. Leuchtet es dauerhaft, ist Bluetooth an: ein Druck schaltet es aus, der nächste wieder in den Kopplungsmodus.",
         "data": {
           "qr_text": "QR-Text"
         }
@@ -31,10 +31,10 @@
     "error": {
       "qr_invalid": "Das ist kein Text eines Hörmann-QR-Codes (Version 2 oder 3), oder er ist unvollständig.",
       "qr_wrong_drive": "Dieser QR-Code gehört zu einem anderen Antrieb.",
-      "pairing_window_closed": "Der Antrieb nimmt keine neue Kopplung an. Bluetooth-Taste am Antrieb drücken (das Symbol muss blinken) und erneut versuchen. Ist er schon mit einer anderen App oder HA gekoppelt, ist vorher ein Bluetooth-Reset nötig (Menü 19, Parameter 02).",
+      "pairing_window_closed": "Der Antrieb nimmt keine neue Kopplung an. Bluetooth-Taste am Antrieb drücken (das Symbol muss blinken) und erneut versuchen. Ist er schon gekoppelt, ist vorher der Bluetooth-Reset nötig (Schritte oben).",
       "registration_rejected": "Der Antrieb hat die Kopplung abgelehnt: {error}",
-      "disconnected": "Die Verbindung ist beim Koppeln abgebrochen, bevor der Antrieb einen Schlüssel vergeben hat: {error} Bitte erneut versuchen.",
-      "outcome_unknown": "Der Antrieb hat das Koppeln nicht bestätigt: {error} Möglicherweise hat er einen Schlüssel vergeben, der nicht angekommen ist. Erneut versuchen; lehnt er ab, ist vorher ein Bluetooth-Reset nötig (Menü 19, Parameter 02).",
+      "disconnected": "Der Antrieb hat die Verbindung getrennt, bevor er einen Schlüssel vergeben hat: {error} Meist ist er schon gekoppelt: Bluetooth-Reset machen (Schritte oben), dann erneut versuchen.",
+      "outcome_unknown": "Der Antrieb hat das Koppeln nicht bestätigt: {error} Möglicherweise hat er einen Schlüssel vergeben, der nicht angekommen ist. Erneut versuchen; lehnt er ab, ist vorher der Bluetooth-Reset nötig (Schritte oben).",
       "cannot_connect": "Der Antrieb ist nicht erreichbar: {error} Ein Bluetooth-Adapter oder BT-Proxy, der verbinden kann, muss in Reichweite sein.",
       "unknown": "Koppeln fehlgeschlagen: {error}"
     }
