@@ -47,9 +47,17 @@ STOP_CONFIRM_TIMEOUT: Final = 10.0
 # Right before the impulse goes out, the door must still run: its position
 # changed within this many seconds ...
 STOP_FRESH_POSITION: Final = 3.0
-# ... and is not this close (in %) to the end it runs towards - an impulse that
-# arrives after the door has reached it would start the door again.
+# ... and is not expected this close (in %) to the end it runs towards when the
+# impulse arrives - an impulse on a door that has reached it starts it again.
 STOP_END_MARGIN: Final = 5.0
+# Where the door is when the impulse arrives is extrapolated from its last seen
+# position: over the age of that position plus STOP_LATENCY seconds, with the
+# observed speed but at least STOP_MIN_SPEED %/s. Advertisements of a run were
+# seen 15 % apart (docs/drive.md), so the door can be well past the last one.
+STOP_LATENCY: Final = 1.0
+STOP_MIN_SPEED: Final = 15.0
+# The speed is only taken from position changes at least this many seconds apart.
+SPEED_MIN_INTERVAL: Final = 0.25
 # After a stop has been sent, further stops are ignored this long: a late
 # advertisement of the last position must not count as the door running on.
 STOP_LOCKOUT: Final = 5.0

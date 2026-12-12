@@ -301,6 +301,30 @@ async def test_stop_dropped_close_to_the_end(hass: HomeAssistant, drive: Drive, 
     assert drive.channels == []
 
 
+async def test_stop_dropped_when_the_door_may_have_arrived_unseen(hass: HomeAssistant, drive: Drive, freezer) -> None:
+    """Between two advertisements the door moves on; one may get lost. A closing
+    door last seen at 12 % can be at its end when the impulse arrives - and an
+    impulse on a door at rest opens it."""
+    drive.at(20, moving=True)
+    freezer.tick(0.5)
+    drive.at(12, moving=True)
+    await _settle(hass)
+    await _cover(hass, "stop_cover")
+    assert drive.channels == []
+
+
+async def test_a_fast_door_is_extrapolated_with_its_own_speed(hass: HomeAssistant, drive: Drive, freezer) -> None:
+    drive.at(80, moving=True)
+    freezer.tick(0.5)
+    drive.at(60, moving=True)
+    freezer.tick(0.5)
+    drive.at(40, moving=True)  # 40 %/s
+    freezer.tick(0.5)
+    await _settle(hass)
+    await _cover(hass, "stop_cover")
+    assert drive.channels == []
+
+
 async def test_stop_dropped_when_the_position_is_old(hass: HomeAssistant, drive: Drive, freezer) -> None:
     """The "moving" flag stays true for a while; without a fresh position the door may stand already."""
     drive.at(60, moving=True)

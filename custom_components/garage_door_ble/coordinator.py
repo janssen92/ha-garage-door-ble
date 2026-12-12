@@ -36,6 +36,7 @@ from .const import (
     DOMAIN,
     MANUFACTURER_ID,
     POSITION_SETTLE_TIME,
+    SPEED_MIN_INTERVAL,
     STATUS_PACKET_TTL,
 )
 from .drive_lib import AdvertisementInfo
@@ -66,6 +67,8 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         self._long_packet: bytes | None = None
         self._position: float | None = None
         self._position_time = 0.0
+        self._speed: float | None = None
+        self._changes_since_status = 0
         self.direction = 0  # +1 opening, -1 closing, 0 unknown/idle
         self._cancel_recheck: CALLBACK_TYPE | None = None
 
@@ -81,6 +84,11 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         await async_request_active_scan(self.hass, ACTIVE_SCAN_DURATION)
 
     @property
+    def speed(self) -> float | None:
+        """%/s between the last two position changes of the current run, None if unknown."""
+        return self._speed
+
+    @property
     def position_time(self) -> float:
         """time.monotonic() of the last position change, 0 if none seen yet."""
         return self._position_time
@@ -92,14 +100,20 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
     @property
     def moving(self) -> bool | None:
         """The status packet's `in_action` flag while it is fresh, otherwise
-        whether the position changed recently. None until anything is known."""
+        whether the position changed recently. None until anything is known.
+
+        A run whose "moving" status packet got lost must not look idle: once the
+        position changed twice since the last status packet, it wins. (Once is
+        not enough - the final position and the final status of a run arrive in
+        either order.)"""
         if self.info is None:
             return None
+        position_recent = self._position is not None and time.monotonic() - self._position_time < POSITION_SETTLE_TIME
         if self.status_fresh and self.info.in_action is not None:
-            return self.info.in_action
+            return self.info.in_action or (self._changes_since_status >= 2 and position_recent)
         if self._position is None:
             return None
-        return time.monotonic() - self._position_time < POSITION_SETTLE_TIME
+        return position_recent
 
     @callback
     def _async_handle_bluetooth_event(self, service_info: BluetoothServiceInfoBleak, change: BluetoothChange) -> None:
@@ -109,6 +123,7 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
             else:
                 self._short_packet = payload
                 self._short_packet_time = time.monotonic()
+                self._changes_since_status = 0
             self._update_info(service_info.rssi)
             self._schedule_recheck()
         super()._async_handle_bluetooth_event(service_info, change)
@@ -155,8 +170,14 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         if position is not None and position != self._position:
             # The first position seen is no change: the door does not count as moving.
             if self._position is not None:
+                now = time.monotonic()
+                elapsed = now - self._position_time
+                # Packets moments apart (e.g. via two proxies) give no usable speed.
+                measurable = self._position_time > 0 and SPEED_MIN_INTERVAL <= elapsed < POSITION_SETTLE_TIME
+                self._speed = abs(position - self._position) / elapsed if measurable else None
                 self.direction = 1 if position > self._position else -1
-                self._position_time = time.monotonic()
+                self._position_time = now
+                self._changes_since_status += 1
             self._position = position
 
         new_class = info.product_class is not None and info.product_class != self.product_class
