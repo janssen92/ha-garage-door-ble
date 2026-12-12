@@ -220,6 +220,8 @@ class Door:
             self._sending -= 1
             self._command_done = time.monotonic()
             self._notify()
+        if sent:
+            self._coordinator.async_follow_run()  # the run's positions are scan responses
         if not sent:
             if self._is_current(command, start):  # as if it had never been pressed
                 self._command, self._command_start, self._command_done, self._confirmed = previous

@@ -112,7 +112,7 @@ def auto_enable_custom_integrations(enable_custom_integrations, mock_bluetooth):
 @pytest.fixture(autouse=True)
 def active_scan() -> Iterator[AsyncMock]:
     """The on-demand active scan; the real one would wait for its whole window."""
-    with patch("custom_components.garage_door_ble.coordinator.async_request_active_scan") as mock:
+    with patch("custom_components.garage_door_ble.scan.async_request_active_scan") as mock:
         yield mock
 
 

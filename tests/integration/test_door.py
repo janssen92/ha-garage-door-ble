@@ -26,6 +26,7 @@ from custom_components.garage_door_ble.const import (
     CONF_PRODUCT_ID,
     DEFAULT_AFTERGLOW,
     MENU_AFTERGLOW,
+    RUN_SCAN_DURATION,
 )
 from custom_components.garage_door_ble.door import Command, Decision, DoorState, afterglow_seconds, decide, door_state
 from custom_components.garage_door_ble.drive_lib.errors import DriveDisconnected
@@ -235,6 +236,17 @@ async def test_second_press_while_sending_is_rejected(hass: HomeAssistant, drive
     drive.release.set()
     await first
     assert drive.channels == [CHANNEL_CLOSE]
+
+
+async def test_a_command_starts_an_active_scan(hass: HomeAssistant, drive: Drive, active_scan: AsyncMock) -> None:
+    """The run's positions are scan responses - and the stop needs them."""
+    drive.at(0)
+    await _settle(hass)
+    # positions only: no "moving" status packet that would start the scan by itself
+    drive.reaction[CHANNEL_OPEN] = lambda: [inject(hass, long_packet(position=p)) for p in (5, 10)]
+    await _cover(hass, "open_cover")
+    await _settle(hass)
+    assert active_scan.await_args_list[0].args[1] == RUN_SCAN_DURATION
 
 
 async def test_stop_on_a_running_door(hass: HomeAssistant, drive: Drive) -> None:

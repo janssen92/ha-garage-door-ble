@@ -215,5 +215,19 @@
       "title": "Kopplungsfenster von {name} ist offen",
       "description": "{name} ist gekoppelt, aber der Antrieb nimmt neue Kopplungen an. Wer in Bluetooth-Reichweite ist und den QR-Text vom Typenschild hat, kann ein weiteres Gerät koppeln und das Tor bewegen. Bitte den Antrieb prüfen: Neue Kopplungen sollte er nur direkt nach einem Druck auf seine Bluetooth-Taste annehmen."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Position aktualisieren",
+        "description": "Der Antrieb sendet seine Position nur als Antwort auf einen aktiven Bluetooth-Scan; Home Assistant scannt meist passiv. Während jeder Fahrt scannt die Integration von selbst. Dazwischen hält ein kurzer aktiver Scan (5 s) die Position aktuell – etwa nach einer verpassten Fahrt oder wenn das Tor während eines Neustarts von Home Assistant bewegt wurde.",
+        "data": {
+          "scan_interval": "Aktiver Scan alle"
+        },
+        "data_description": {
+          "scan_interval": "Kürzer: Eine verpasste Änderung zeigt sich früher. Länger: weniger Funkverkehr – jedes Bluetooth-Gerät in Reichweite antwortet auf jeden Scan, batteriebetriebene mit etwas Batterie. 0 schaltet ihn ab; Home Assistant scannt dann nur etwa alle 12 Stunden aktiv. Ein Scan erfasst alle Tore, daher gilt das kürzeste an einem Tor eingestellte Intervall."
+        }
+      }
+    }
   }
 }

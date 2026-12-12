@@ -12,7 +12,8 @@ Other drives with BlueSecur may differ — reports welcome.
 - The state is split into two packets: a short status packet (product, moving, low battery, pairing window, …)
   in the advertisement itself and a long packet (position, maintenance, serial) as **scan response**. A passive
   scanner (Home Assistant's default for proxies) sees only the short one from a resting drive; the long one needs an
-  active scan or comes along while the door runs.
+  active scan - **also during a run**: passively, a run shows only as two status packets, "moving" at the start and
+  "idle" at the end, without a single position in between. A full run took 18 s up and 22 s down.
 - Also advertised: whether an admin is paired, whether the pairing window is open, and a protection bit.
 
 ## Channels (needs the door key from pairing)

@@ -215,5 +215,19 @@
       "title": "Pairing window of {name} is open",
       "description": "{name} is paired, but its drive accepts new pairings. Anyone in Bluetooth range who has the QR text from its nameplate can pair another device and move the door. Check the drive: it should accept new pairings only right after its Bluetooth button was pressed."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Position updates",
+        "description": "The drive sends its position only in reply to an active Bluetooth scan; Home Assistant scans passively most of the time. During every run the integration scans by itself. In between, a short active scan (5 s) keeps the position current - for example after a run that was missed, or when the door was moved while Home Assistant was restarting.",
+        "data": {
+          "scan_interval": "Active scan every"
+        },
+        "data_description": {
+          "scan_interval": "Shorter: a missed change shows up sooner. Longer: less radio traffic - every Bluetooth device in range answers each scan, battery-powered ones with a little of their battery. 0 turns it off; Home Assistant then scans actively only about every 12 hours. One scan covers all doors, so the shortest interval set on any door applies."
+        }
+      }
+    }
   }
 }

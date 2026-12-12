@@ -10,7 +10,14 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later
 
-from .const import ACTIVE_SCAN_DELAY, CONF_QR_PREFIX, CONF_ROOT_ID, CONF_ROOT_KEY
+from .const import (
+    ACTIVE_SCAN_DELAY,
+    CONF_QR_PREFIX,
+    CONF_ROOT_ID,
+    CONF_ROOT_KEY,
+    CONF_SCAN_INTERVAL,
+    DEFAULT_SCAN_INTERVAL,
+)
 from .controller import DriveController
 from .coordinator import DriveCoordinator
 from .door import Door
@@ -18,6 +25,7 @@ from .drive_lib import Credentials
 from .open_alarm import OpenAlarm, async_remove_stored
 from .operating_data import OperatingDataCoordinator
 from .pairing_watch import async_forget_pairing_window, async_watch_pairing_window
+from .scan import periodic_scan
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -85,6 +93,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: DriveConfigEntry) -> boo
             entry.async_create_background_task(hass, coordinator.async_request_long_packet(), "active scan")
 
     entry.async_on_unload(async_call_later(hass, ACTIVE_SCAN_DELAY, _ask_for_position))
+    interval = int(entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL))
+    entry.async_on_unload(periodic_scan(hass).async_add_drive(interval))
     return True
 
 
