@@ -447,7 +447,7 @@ async def test_blueprint_close_from_telegram(hass: HomeAssistant, blueprint_auto
     await hass.async_block_till_done()
     assert calls["notify"][-1].data["message"] == "Garage ist offen."
 
-    hass.bus.async_fire("telegram_callback", {"id": "q1", "data": f"/GARAGE_DOOR_CLOSE {door}"})
+    hass.bus.async_fire("telegram_callback", {"id": "q1", "chat_id": 4711, "data": f"/GARAGE_DOOR_CLOSE {door}"})
     for _ in range(20):  # not till done: the run waits up to 60 s for the door
         await asyncio.sleep(0)
     assert calls["answer"][-1].data["callback_query_id"] == "q1"
@@ -460,7 +460,16 @@ async def test_blueprint_close_from_telegram(hass: HomeAssistant, blueprint_auto
 async def test_blueprint_ignores_foreign_buttons(hass: HomeAssistant, blueprint_automation) -> None:
     _, calls = blueprint_automation
     hass.bus.async_fire("mobile_app_notification_action", {"action": "GARAGE_DOOR_CLOSE cover.someone_elses"})
-    hass.bus.async_fire("telegram_callback", {"id": "q2", "data": "/whatever"})
+    hass.bus.async_fire("telegram_callback", {"id": "q2", "chat_id": 4711, "data": "/whatever"})
+    await hass.async_block_till_done()
+    assert calls["close"] == [] and calls["answer"] == []
+
+
+async def test_blueprint_ignores_buttons_from_other_chats(hass: HomeAssistant, blueprint_automation) -> None:
+    """The bot may be allowed in more chats than the one the alarm goes to."""
+    door, calls = blueprint_automation
+    hass.bus.async_fire("telegram_callback", {"id": "q3", "chat_id": 999, "data": f"/GARAGE_DOOR_CLOSE {door}"})
+    hass.bus.async_fire("telegram_callback", {"id": "q4", "data": f"/GARAGE_DOOR_ACK {door}"})
     await hass.async_block_till_done()
     assert calls["close"] == [] and calls["answer"] == []
 

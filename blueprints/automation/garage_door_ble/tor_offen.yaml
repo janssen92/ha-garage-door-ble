@@ -83,14 +83,19 @@ variables:
     repeat: !input text_alarm
     closed: !input text_closed
     not_closed: !input text_not_closed
-  # The button pressed in a notification: "GARAGE_DOOR_ACK <event entity>" / "GARAGE_DOOR_CLOSE <event entity>"
+  # The button pressed in a notification: "GARAGE_DOOR_ACK <event entity>" / "GARAGE_DOOR_CLOSE <event entity>".
+  # Telegram: only from the configured chat - the bot may be allowed in others.
   pressed: >-
     {% if trigger.id == 'app' %}{{ trigger.event.data.action | default('') }}
-    {% elif trigger.id == 'telegram' %}{{ trigger.event.data.data | default('') | replace('/', '', 1) }}
+    {% elif trigger.id == 'telegram' and telegram_chat | string | length > 0
+         and trigger.event.data.chat_id | default('') | string == telegram_chat | string %}{{ trigger.event.data.data | default('') | replace('/', '', 1) }}
     {% else %}{% endif %}
   door: >-
     {% if trigger.id == 'event' %}{{ trigger.entity_id }}{% else %}{{ (pressed.split(' ') + [''])[1] }}{% endif %}
-  event_type: "{{ state_attr(door, 'event_type') if door in doors else '' }}"
+  # From the trigger: with mode parallel, the entity may already show a newer event.
+  event_type: >-
+    {% if trigger.id == 'event' %}{{ trigger.to_state.attributes.event_type | default('') }}
+    {% elif door in doors %}{{ state_attr(door, 'event_type') }}{% endif %}
   device: "{{ device_id(door) if door in doors else '' }}"
   name: "{{ (device_attr(device, 'name_by_user') or device_attr(device, 'name')) if device else '' }}"
   acknowledge_entity: "{{ state_attr(door, 'acknowledge_entity') if door in doors else '' }}"
@@ -113,7 +118,7 @@ actions:
       - conditions: "{{ trigger.id == 'event' and event_type in ['ventilating', 'warning', 'alarm', 'repeat'] }}"
         sequence:
           - variables:
-              since: "{{ state_attr(door, 'since') }}"
+              since: "{{ trigger.to_state.attributes.since | default(none) }}"
               minutes: "{{ ((now() - as_datetime(since)).total_seconds() // 60) | int if since else '?' }}"
               message: "{{ texts[event_type] | replace('{name}', name) | replace('{minutes}', minutes | string) }}"
               buttons: >-
