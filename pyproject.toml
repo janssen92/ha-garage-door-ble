@@ -15,8 +15,8 @@ dev = [
     "pytest-homeassistant-custom-component==0.13.374",
     # requirements of the usb integration, which bluetooth depends on
     "aiousbwatcher==1.1.2",
-    "serialx==1.11.0",
-    "ruff>=0.16,<0.17",
+    "serialx==1.15.1",
+    "ruff>=0.16,<0.18",
 ]
 
 [tool.uv]
