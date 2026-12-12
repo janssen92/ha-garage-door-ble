@@ -15,9 +15,18 @@ from cryptography.hazmat.primitives.asymmetric import padding
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 from cryptography.hazmat.primitives.serialization import load_der_public_key
 
+from .protocol import QrFormatError
+
 
 def load_device_public_key(der_bytes: bytes) -> RSAPublicKey:
-    return load_der_public_key(der_bytes, backend=default_backend())
+    """The drive's RSA key from the QR text; QrFormatError if it isn't one."""
+    try:
+        key = load_der_public_key(der_bytes, backend=default_backend())
+    except ValueError as exc:
+        raise QrFormatError("The QR text holds no readable key.") from exc
+    if not isinstance(key, RSAPublicKey):
+        raise QrFormatError("The QR text holds no RSA key.")
+    return key
 
 
 def rsa_pkcs1v15_encrypt(pubkey: RSAPublicKey, data: bytes) -> bytes:

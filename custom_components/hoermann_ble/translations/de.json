@@ -33,7 +33,8 @@
       "qr_wrong_drive": "Dieser QR-Code gehört zu einem anderen Antrieb.",
       "pairing_window_closed": "Der Antrieb nimmt keine neue Kopplung an. Bluetooth-Taste am Antrieb drücken (das Symbol muss blinken) und erneut versuchen. Ist er schon mit einer anderen App oder HA gekoppelt, ist vorher ein Bluetooth-Reset nötig (Menü 19, Parameter 02).",
       "registration_rejected": "Der Antrieb hat die Kopplung abgelehnt: {error}",
-      "disconnected": "Die Verbindung ist beim Koppeln abgebrochen: {error} Bitte erneut versuchen; falls der Antrieb trotzdem gekoppelt hat, schadet das nicht.",
+      "disconnected": "Die Verbindung ist beim Koppeln abgebrochen, bevor der Antrieb einen Schlüssel vergeben hat: {error} Bitte erneut versuchen.",
+      "outcome_unknown": "Der Antrieb hat das Koppeln nicht bestätigt: {error} Möglicherweise hat er einen Schlüssel vergeben, der nicht angekommen ist. Erneut versuchen; lehnt er ab, ist vorher ein Bluetooth-Reset nötig (Menü 19, Parameter 02).",
       "cannot_connect": "Der Antrieb ist nicht erreichbar: {error} Ein Bluetooth-Adapter oder BT-Proxy, der verbinden kann, muss in Reichweite sein.",
       "unknown": "Koppeln fehlgeschlagen: {error}"
     }

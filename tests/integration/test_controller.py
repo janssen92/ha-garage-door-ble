@@ -11,8 +11,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from sim_drive import SimDrive
 
-from custom_components.hoermann_ble.controller import DriveController, _async_connected
-from custom_components.hoermann_ble.hoermann_lib import DriveDisconnected, DriveUnreachable
+from custom_components.hoermann_ble.controller import DriveController, _async_connected, _drive_lock
+from custom_components.hoermann_ble.hoermann_lib import (
+    DriveDisconnected,
+    DriveUnreachable,
+    HoermannClient,
+    NoAcknowledgement,
+)
 
 from .conftest import ADDRESS
 
@@ -149,10 +154,49 @@ async def test_bluetooth_error_while_talking_is_a_lost_link(hass: HomeAssistant,
     assert not drive.is_connected
 
 
-async def test_a_silent_drive_is_unreachable(hass: HomeAssistant, drive: SimDrive) -> None:
+async def test_time_running_out_after_sending_leaves_the_outcome_open(hass: HomeAssistant, drive: SimDrive) -> None:
+    """The command may be out: a second press must not count on 'nothing happened'."""
+
     async def exchange(_hoermann):
         await asyncio.Event().wait()
 
-    with pytest.raises(DriveUnreachable):
+    with pytest.raises(NoAcknowledgement) as err:
         await _talk(hass, drive, exchange, within=0.05)
+    assert err.value.outcome_unknown
     assert not drive.is_connected
+
+
+async def test_problems_before_sending_mean_nothing_was_sent(hass: HomeAssistant, drive: SimDrive) -> None:
+    async def never(_hoermann):
+        raise AssertionError("must not run")
+
+    async def hang(*_args, **_kwargs):
+        await asyncio.Event().wait()
+
+    with (
+        patch.object(HoermannClient, "wait_for_any_notification", side_effect=BleakError("gone")),
+        pytest.raises(DriveUnreachable),
+    ):
+        await _talk(hass, drive, never)
+    with patch.object(HoermannClient, "wait_for_any_notification", hang), pytest.raises(DriveUnreachable):
+        await _talk(hass, drive, never, within=0.05)
+
+
+async def test_one_connection_per_drive(hass: HomeAssistant, controller: DriveController, drive: SimDrive) -> None:
+    """Pairing (or anything else on the drive) holds the lock: a command waits."""
+    with (
+        patch(
+            "custom_components.hoermann_ble.controller.bluetooth.async_ble_device_from_address",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "custom_components.hoermann_ble.controller.establish_connection", return_value=drive.bleak_client()
+        ) as connect,
+    ):
+        async with _drive_lock(hass, ADDRESS):
+            task = asyncio.create_task(controller.async_send_channel(4))
+            for _ in range(5):
+                await asyncio.sleep(0)
+            assert connect.await_count == 0
+        assert await task is True
+    assert drive.received_channels == [4]

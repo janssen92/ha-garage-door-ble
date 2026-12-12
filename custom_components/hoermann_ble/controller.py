@@ -2,7 +2,8 @@
 
 A connection is never held: connect, wait for the challenge, send, leave. (The
 drive itself drops an idle link after ~10 s.)
-The per-drive lock keeps two button presses from colliding on one drive.
+The per-drive lock keeps two button presses - or a button press and pairing -
+from colliding on one drive: it takes only one connection.
 """
 
 from __future__ import annotations
@@ -16,12 +17,26 @@ from bleak_retry_connector import BleakClientWithServiceCache, establish_connect
 from homeassistant.components import bluetooth
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util.hass_dict import HassKey
 
 from .const import CONTROL_TIMEOUT, DOMAIN, PAIRING_TIMEOUT
-from .hoermann_lib import Credentials, DriveDisconnected, DriveUnreachable, HoermannClient, HoermannError
+from .hoermann_lib import (
+    Credentials,
+    DriveDisconnected,
+    DriveUnreachable,
+    HoermannClient,
+    HoermannError,
+    NoAcknowledgement,
+)
 from .hoermann_lib.ble_transport import BleakTransport
 
 _LOGGER = logging.getLogger(__name__)
+
+_DRIVE_LOCKS: HassKey[dict[str, asyncio.Lock]] = HassKey(f"{DOMAIN}_drive_locks")
+
+
+def _drive_lock(hass: HomeAssistant, address: str) -> asyncio.Lock:
+    return hass.data.setdefault(_DRIVE_LOCKS, {}).setdefault(address, asyncio.Lock())
 
 
 class DriveController:
@@ -31,7 +46,6 @@ class DriveController:
         self._hass = hass
         self._credentials = credentials
         self._name = name
-        self._lock = asyncio.Lock()
 
     @property
     def address(self) -> str:
@@ -62,20 +76,19 @@ class DriveController:
         return await self._async_session(read)
 
     async def _async_session[T](self, exchange: Callable[[HoermannClient], Awaitable[T]]) -> T:
-        """Connect, wait for the challenge, run `exchange`, leave - one drive at a time."""
-        async with self._lock:
-            try:
-                return await _async_connected(self._hass, self.address, self._name, exchange)
-            except DriveUnreachable as exc:
-                if exc.__cause__ is None:  # no adapter or proxy can connect at all
-                    raise HomeAssistantError(
-                        translation_domain=DOMAIN,
-                        translation_key="no_connectable_path",
-                        translation_placeholders={"address": self.address},
-                    ) from exc
-                raise _command_failed(self.address, exc.__cause__) from exc.__cause__
-            except HoermannError as exc:
-                raise _command_failed(self.address, exc) from exc
+        """Connect, wait for the challenge, run `exchange`, leave."""
+        try:
+            return await _async_connected(self._hass, self.address, self._name, exchange)
+        except DriveUnreachable as exc:
+            if exc.__cause__ is None:  # no adapter or proxy can connect at all
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN,
+                    translation_key="no_connectable_path",
+                    translation_placeholders={"address": self.address},
+                ) from exc
+            raise _command_failed(self.address, exc.__cause__) from exc.__cause__
+        except HoermannError as exc:
+            raise _command_failed(self.address, exc) from exc
 
 
 async def async_register(
@@ -100,28 +113,37 @@ async def _async_connected[T](
     *,
     within: float = CONTROL_TIMEOUT,
 ) -> T:
-    """Connect, wait for the challenge, run `exchange`, leave. Connection
-    problems become DriveUnreachable (with the cause, if there is one)."""
+    """Connect, wait for the challenge, run `exchange`, leave - one connection
+    per drive at a time. Until `exchange` starts nothing was sent: problems are
+    DriveUnreachable (with the cause, if there is one). Once it has started, the
+    drive may have acted on it: a lost link or the time running out are
+    DriveDisconnected / NoAcknowledgement with `outcome_unknown`."""
     ble_device = bluetooth.async_ble_device_from_address(hass, address, connectable=True)
     if ble_device is None:
         raise DriveUnreachable(f"No Bluetooth adapter or proxy that can connect to {address} is in range.")
-    try:
-        async with asyncio.timeout(within):
-            try:
-                client = await establish_connection(BleakClientWithServiceCache, ble_device, name, max_attempts=3)
-            except BleakError as exc:
+    exchanging = False
+    async with _drive_lock(hass, address):
+        try:
+            async with asyncio.timeout(within):
+                try:
+                    client = await establish_connection(BleakClientWithServiceCache, ble_device, name, max_attempts=3)
+                except BleakError as exc:
+                    raise DriveUnreachable(str(exc) or type(exc).__name__) from exc
+                transport = BleakTransport.from_client(client, on_log=_LOGGER.debug)
+                async with HoermannClient(transport, on_log=_LOGGER.debug) as hoermann:
+                    await hoermann.wait_for_any_notification(timeout=10.0)
+                    exchanging = True
+                    return await exchange(hoermann)
+        except BleakError as exc:
+            if not exchanging:
                 raise DriveUnreachable(str(exc) or type(exc).__name__) from exc
-            transport = BleakTransport.from_client(client, on_log=_LOGGER.debug)
-            async with HoermannClient(transport, on_log=_LOGGER.debug) as hoermann:
-                await hoermann.wait_for_any_notification(timeout=10.0)
-                return await exchange(hoermann)
-    except BleakError as exc:
-        # A command may already be out: the drive may have acted on it.
-        raise DriveDisconnected("talking to the drive", outcome_unknown=True) from exc
-    except TimeoutError as exc:
-        if isinstance(exc, HoermannError):
-            raise
-        raise DriveUnreachable("The drive did not answer in time.") from exc
+            raise DriveDisconnected("talking to the drive", outcome_unknown=True) from exc
+        except TimeoutError as exc:
+            if isinstance(exc, HoermannError):
+                raise
+            if not exchanging:
+                raise DriveUnreachable("The drive did not answer in time.") from exc
+            raise NoAcknowledgement("talking to the drive", outcome_unknown=True) from exc
 
 
 def _command_failed(address: str, exc: BaseException) -> HomeAssistantError:

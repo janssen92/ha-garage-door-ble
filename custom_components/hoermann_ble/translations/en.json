@@ -33,7 +33,8 @@
       "qr_wrong_drive": "This QR code belongs to a different drive.",
       "pairing_window_closed": "The drive does not accept a new pairing. Press its Bluetooth button (the symbol must blink) and try again. If it is already paired with another app or Home Assistant, a Bluetooth reset is needed first (menu 19, parameter 02).",
       "registration_rejected": "The drive refused the pairing: {error}",
-      "disconnected": "The connection dropped during pairing: {error} Try again; if the drive was paired anyway, this does no harm.",
+      "disconnected": "The connection dropped during pairing, before the drive handed out a key: {error} Try again.",
+      "outcome_unknown": "The drive did not confirm the pairing: {error} It may have handed out a key that never arrived. Try again; if the drive refuses, a Bluetooth reset is needed first (menu 19, parameter 02).",
       "cannot_connect": "The drive cannot be reached: {error} A Bluetooth adapter or proxy that can connect must be in range.",
       "unknown": "Pairing failed: {error}"
     }

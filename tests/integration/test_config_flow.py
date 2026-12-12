@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import logging
+import time
 from collections.abc import Iterator
 from unittest.mock import MagicMock, patch
 
@@ -17,7 +19,13 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from sim_drive import SimDrive
 
 from custom_components.hoermann_ble.config_flow import CONF_QR_TEXT
-from custom_components.hoermann_ble.const import CONF_QR_PREFIX, CONF_ROOT_ID, CONF_ROOT_KEY, DOMAIN
+from custom_components.hoermann_ble.const import (
+    CONF_QR_PREFIX,
+    CONF_ROOT_ID,
+    CONF_ROOT_KEY,
+    DOMAIN,
+    STATUS_PACKET_TTL,
+)
 from custom_components.hoermann_ble.hoermann_lib import ChallengeMissing
 from custom_components.hoermann_ble.hoermann_lib import client as client_module
 from custom_components.hoermann_ble.hoermann_lib.protocol import QrText
@@ -197,7 +205,7 @@ async def test_drive_with_another_key(hass: HomeAssistant, drive: SimDrive) -> N
     """Same serial, different RSA key - e.g. a QR text typed from another nameplate."""
     flow_id = await _to_pairing(hass)
     result = await _enter(hass, flow_id, SimDrive(key_slot=1).qr_text())
-    assert result["errors"]["base"] in ("registration_rejected", "disconnected")
+    assert result["errors"] == {"base": "registration_rejected"}
     assert drive.keys == {}
 
 
@@ -259,3 +267,53 @@ async def test_reconfigure_without_advertisement(
     result = await entry_sensors_only.start_reconfigure_flow(hass)
     result = await _enter(hass, result["flow_id"], drive.qr_text())
     assert result["reason"] == "paired"
+
+
+async def test_root_key_lost_after_registering(hass: HomeAssistant, drive: SimDrive) -> None:
+    """The drive handed out a key, the answer never arrived: no cheerful 'try again'."""
+    drive.lose_root_key = True
+    flow_id = await _to_pairing(hass)
+    result = await _enter(hass, flow_id, drive.qr_text())
+    assert result["errors"] == {"base": "outcome_unknown"}
+    assert len(drive.keys) == 1
+
+
+async def test_old_status_packet_does_not_block_pairing(hass: HomeAssistant, drive: SimDrive) -> None:
+    """Found while the window was closed; since then the idle drive sent only its
+    long packet. The user pressed the Bluetooth button meanwhile - ask the drive."""
+    flow_id = await _to_pairing(hass, _window(open_=False))
+    result = await _enter(hass, flow_id, drive.qr_text())
+    assert result["errors"] == {"base": "pairing_window_closed"}  # the closed window was seen
+    await _advertise(hass, OPEN_WINDOW[:1])
+    later = time.monotonic() + STATUS_PACKET_TTL
+    with patch("custom_components.hoermann_ble.config_flow.time.monotonic", return_value=later):
+        result = await _enter(hass, flow_id, drive.qr_text())
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_qr_text_with_a_broken_key(hass: HomeAssistant, drive: SimDrive) -> None:
+    """Passes the length check of the QR text, but holds no key."""
+    body = bytes(300)
+    der = b"\x30\x82" + len(body).to_bytes(2) + body
+    broken = QrText.parse(drive.qr_text()).prefix + base64.b64encode(der).decode()
+    flow_id = await _to_pairing(hass)
+    result = await _enter(hass, flow_id, broken)
+    assert result["errors"] == {"base": "qr_invalid"}
+    assert drive.connections == 0
+
+
+async def test_unexpected_error_keeps_the_form(hass: HomeAssistant, drive: SimDrive) -> None:
+    flow_id = await _to_pairing(hass)
+    with patch("custom_components.hoermann_ble.config_flow.async_register", side_effect=RuntimeError("boom")):
+        result = await _enter(hass, flow_id, drive.qr_text())
+    assert result["errors"] == {"base": "unknown"}
+
+
+async def test_serial_numbers_of_a_mismatch_stay_private(hass: HomeAssistant, drive: SimDrive, caplog) -> None:
+    caplog.set_level(logging.DEBUG)
+    flow_id = await _to_pairing(hass, _window(serial=12345))
+    result = await _enter(hass, flow_id, drive.qr_text())
+    assert result["errors"] == {"base": "qr_wrong_drive"}
+    assert result["description_placeholders"]["error"] == ""
+    assert str(SERIAL_V2) not in caplog.text
+    assert "12345" not in caplog.text

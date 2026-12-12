@@ -62,11 +62,13 @@ class SimDrive:
     """`pairing_window_open`: the window after pressing the Bluetooth button.
     `drop_after_chunks`: the drive closes the link after this many chunks of the
     next frame (the real one has a fixed time window per message).
-    `key_slot`: drives with different slots have different RSA keys."""
+    `key_slot`: drives with different slots have different RSA keys.
+    `lose_root_key`: the drive registers, but the link drops before its answer."""
 
     key_slot: int = 0
     pairing_window_open: bool = True
     drop_after_chunks: int | None = None
+    lose_root_key: bool = False
     keys: dict[int, bytes] = field(default_factory=dict)
     received_channels: list[int] = field(default_factory=list)
     # Menu settings by wire byte (menu group), answered to GET_SELECTED_PROPERTIES.
@@ -179,6 +181,9 @@ class SimDrive:
             self.keys[new_id] = os.urandom(p.SIZE_ROOT_KEY)
             wire = p.xor_bytes(self.keys[new_id], key)
             link.register_key = None
+            if self.lose_root_key:
+                self.drop()
+                return
             self._notify_signed(link, p.NOTIF_ROOT_KEY, struct.pack("<H", new_id) + wire)
         elif (channel := _COMMAND_CHANNEL.get(command_id)) is not None:
             self.received_channels.append(channel)

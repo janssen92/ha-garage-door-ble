@@ -10,6 +10,7 @@ reconfigure.
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 import probatio
@@ -32,6 +33,7 @@ from .const import (
     CONF_SERIAL_NO,
     DOMAIN,
     MANUFACTURER_ID,
+    STATUS_PACKET_TTL,
 )
 from .controller import async_register
 from .hoermann_lib import (
@@ -47,6 +49,7 @@ from .hoermann_lib import (
     RegistrationRejected,
 )
 from .hoermann_lib.advertisement import LONG_PACKET_MIN_LEN
+from .hoermann_lib.crypto_rsa import load_device_public_key
 from .hoermann_lib.protocol import QrText
 
 _LOGGER = logging.getLogger(__name__)
@@ -59,14 +62,19 @@ QR_SCHEMA = probatio.Schema(
 
 
 def _product_data(info: AdvertisementInfo | None) -> dict[str, Any]:
-    if info is None or info.product_class is None:
-        return {}
-    return {
-        CONF_PRODUCT_CLASS: info.product_class,
-        CONF_PRODUCT_ID: info.product_id,
-        CONF_PRODUCT_NAME: info.product_name,
-        CONF_SERIAL_NO: None if info.serial_no is None else str(info.serial_no),
-    }
+    """What the advertisement told; the coordinator fills in the rest later."""
+    data: dict[str, Any] = {}
+    if info is None:
+        return data
+    if info.serial_no is not None:  # the long packet alone has it
+        data[CONF_SERIAL_NO] = str(info.serial_no)
+    if info.product_class is not None:  # needs both packets
+        data |= {
+            CONF_PRODUCT_CLASS: info.product_class,
+            CONF_PRODUCT_ID: info.product_id,
+            CONF_PRODUCT_NAME: info.product_name,
+        }
+    return data
 
 
 def _key_data(credentials: Credentials) -> dict[str, Any]:
@@ -80,22 +88,36 @@ def _key_data(credentials: Credentials) -> dict[str, Any]:
 class _Advertisement:
     """The drive sends two packets - the long one with the serial number, the
     short one with the status flags (pairing window) - and Bluetooth hands over
-    only the latest. Keeps both, like the coordinator."""
+    only the latest. Keeps both, like the coordinator.
+
+    An idle drive sends almost only the long packet, so the short one can be
+    old: the pairing window counts only while it is fresh."""
 
     def __init__(self) -> None:
-        self._packets: dict[bool, bytes] = {}  # is it the long packet? -> payload
+        self._packets: dict[bool, tuple[bytes, float]] = {}  # is it the long packet? -> payload, when seen
         self.info: AdvertisementInfo | None = None
 
     def add(self, service_info: BluetoothServiceInfoBleak | None) -> None:
         if service_info is None or (payload := service_info.manufacturer_data.get(MANUFACTURER_ID)) is None:
             return
-        self._packets[len(payload) >= LONG_PACKET_MIN_LEN] = payload
-        self.info = AdvertisementInfo.from_scan(service_info.address, service_info.rssi, list(self._packets.values()))
+        self._packets[len(payload) >= LONG_PACKET_MIN_LEN] = (payload, service_info.time)
+        payloads = [payload for payload, _seen in self._packets.values()]
+        self.info = AdvertisementInfo.from_scan(service_info.address, service_info.rssi, payloads)
+
+    def pairing_window_open(self, now: float) -> bool | None:
+        """None if unknown - then only the drive itself can tell."""
+        short = self._packets.get(False)
+        if short is None or now - short[1] >= STATUS_PACKET_TTL or self.info is None:
+            return None
+        return self.info.admins_can_be_teached
 
 
 def pairing_error(exc: HoermannError | ValueError) -> str:
     """The error key shown in the form - one per thing the user can do about it."""
     match exc:
+        # The drive may have handed out a key we never received.
+        case NoAcknowledgement(outcome_unknown=True) | DriveDisconnected(outcome_unknown=True):
+            return "outcome_unknown"
         case QrFormatError():
             return "qr_invalid"
         case QrSerialMismatch():
@@ -177,8 +199,13 @@ class HoermannConfigFlow(ConfigFlow, domain=DOMAIN):
                 credentials = await self._async_pair(user_input[CONF_QR_TEXT])
             except (HoermannError, QrFormatError, QrSerialMismatch) as exc:
                 errors["base"] = pairing_error(exc)
-                placeholders["error"] = str(exc)  # never contains the QR text or a key
-                _LOGGER.debug("Pairing %s failed: %s", self._address, exc)
+                # Never the QR text or a key; the serial numbers of a mismatch stay out too.
+                detail = "" if isinstance(exc, QrSerialMismatch) else str(exc)
+                placeholders["error"] = detail
+                _LOGGER.debug("Pairing %s failed: %s %s", self._address, type(exc).__name__, detail)
+            except Exception:
+                errors["base"] = "unknown"
+                _LOGGER.exception("Pairing %s failed unexpectedly", self._address)
             else:
                 data = {**_product_data(self._info), **_key_data(credentials)}
                 if self.source == "reconfigure":
@@ -193,19 +220,17 @@ class HoermannConfigFlow(ConfigFlow, domain=DOMAIN):
     async def _async_pair(self, qr_text: str) -> Credentials:
         assert self._address is not None
         qr = QrText.parse(qr_text)
+        load_device_public_key(qr.public_key_der)  # a broken key is a QR error, before waking the drive
         # The latest advertisement: the pairing window may have opened in the meantime.
         self._advertisement.add(async_last_service_info(self.hass, self._address, connectable=False))
         info = self._info
         if info is not None and info.serial_no is not None:
             qr.ensure_matches(info.serial_no)
-        if info is not None and info.admins_can_be_teached is False:
+        window_open = self._advertisement.pairing_window_open(time.monotonic())
+        if window_open is False:
             raise PairingWindowClosed  # no need to wake the drive for that
         return await async_register(
-            self.hass,
-            self._address,
-            self._default_title(),
-            qr_text,
-            pairing_window_open=None if info is None else info.admins_can_be_teached,
+            self.hass, self._address, self._default_title(), qr_text, pairing_window_open=window_open
         )
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
