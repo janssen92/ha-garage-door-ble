@@ -1,15 +1,24 @@
 name: Release
 
-# Started by hand: Actions → Release → Run workflow, on main, with the version.
+# Every change of the integration on main becomes the next beta by itself
+# (scripts/next_version.py). A final release is started by hand: Actions →
+# Release → Run workflow, on main, with the version.
 # Releases are immutable (repository setting): the release is created as a
 # draft, gets its zip, and is published only then - afterwards nothing changes.
 on:
+  push:
+    branches: [main]
+    paths: [custom_components/**]
   workflow_dispatch:
     inputs:
       version:
-        description: Version without "v", e.g. 0.1.0 (with a suffix like 0.2.0-beta.1 it is a pre-release)
-        required: true
+        description: Version without "v", e.g. 0.1.0 (with a suffix like 0.2.0-beta.1 it is a pre-release); empty for the next beta
+        required: false
         type: string
+
+concurrency:
+  group: release  # one at a time, so two betas don't get the same number
+  cancel-in-progress: false
 
 permissions: {}
 
@@ -26,17 +35,20 @@ jobs:
       contents: write  # tag and release
       id-token: write  # signing the build provenance (Sigstore)
       attestations: write
-    env:
-      VERSION: ${{ inputs.version }}
     steps:
-      - name: Check version and branch
-        run: |
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::Version must look like 1.2.3 or 1.2.3-beta.1"; exit 1; }
-          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "::error::Releases only from main"; exit 1; }
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0  # the tags, for the next beta number
+
+      - name: Check version and branch
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          VERSION="${INPUT_VERSION:-$(git tag --list 'v*' | python3 scripts/next_version.py)}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::Version must look like 1.2.3 or 1.2.3-beta.1"; exit 1; }
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "::error::Releases only from main"; exit 1; }
 
       # HACS installs the zip attached to the release (hacs.json zip_release),
       # so the version lands in the shipped manifest without a commit back to main.
