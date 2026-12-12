@@ -15,7 +15,8 @@ Ohne Koppeln (aus dem Bluetooth-Advertisement des Antriebs):
 
 - Position, fährt, Wartung, Urlaubs- und Notbetrieb
 - **Alarm „Tor offen“** je Tor: Hinweis beim Lüften, Warnung nach 2 min, Alarm nach 5 min, alle 5 min wiederholt,
-  bis quittiert oder zu. Alles je Tor einstellbar, übersteht Neustarts.
+  bis quittiert oder zu. Alles je Tor einstellbar, übersteht Neustarts. Solange der Antrieb nicht zu hören ist
+  (nach einem Neustart, außer Reichweite), ist die Stufe unbekannt und es geht nichts raus.
 
 Nach dem Koppeln (QR-Code des Antriebs, direkt im Einrichtungsdialog):
 

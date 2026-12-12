@@ -18,7 +18,8 @@ Without pairing (from the drive's Bluetooth advertisement):
   request. So the integration asks for active scans: during every run, after start-up, every 5 min (adjustable
   under *Configure*, with the trade-offs explained there) and on the "Query position" button.
 - **Open-door alarm** per door: hint while ventilating, warning after 2 min, alarm after 5 min, repeated every
-  5 min until acknowledged or closed. All adjustable per door, survives restarts.
+  5 min until acknowledged or closed. All adjustable per door, survives restarts. While the drive is not heard
+  (after a restart, out of reach) the level is unknown and nothing goes out.
 
 After pairing (QR code of the drive, directly in the setup dialog):
 

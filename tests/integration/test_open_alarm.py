@@ -30,7 +30,7 @@ from custom_components.garage_door_ble.open_alarm import (
     to_stored,
 )
 
-from .conftest import ADDRESS, inject, long_packet
+from .conftest import ADDRESS, inject, long_packet, service_info, short_packet
 
 S = AlarmSettings()  # warning 120 s, alarm 300 s, repeat 300 s, ventilating up to 15 %
 E = AlarmEvent
@@ -276,8 +276,10 @@ async def test_settings_change_and_are_stored(
 
 
 async def test_the_clock_survives_a_restart(
-    hass: HomeAssistant, entry_with_key: MockConfigEntry, hass_storage: dict[str, Any]
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, hass_storage: dict[str, Any], freezer
 ) -> None:
+    """Until the drive is heard again the door may have been closed meanwhile:
+    no level, no message. Then the stored clock counts."""
     opened = dt_util.utcnow().timestamp() - 400  # alarm already due, not sent
     hass_storage[f"garage_door_ble.open_alarm.{entry_with_key.entry_id}"] = {
         "version": 1,
@@ -285,8 +287,63 @@ async def test_the_clock_survives_a_restart(
         "data": to_stored(AlarmSettings(), AlarmState(Phase.OPEN, opened, warned=True)),
     }
     await setup(hass, entry_with_key)
-    assert hass.states.get(entity_id(hass, "sensor", "open_level")).state == "alarm"  # before any advertisement
-    assert hass.states.get(entity_id(hass, "event", "open_alarm")).attributes["event_type"] == "alarm"
+    level_id, event_id = entity_id(hass, "sensor", "open_level"), entity_id(hass, "event", "open_alarm")
+    assert hass.states.get(level_id).state == "unknown"
+    tick(hass, freezer, 600)
+    await hass.async_block_till_done()
+    assert hass.states.get(event_id).state == "unknown"  # nothing fired
+
+    inject(hass, long_packet(position=100))
+    await hass.async_block_till_done()
+    assert hass.states.get(level_id).state == "alarm"
+    assert hass.states.get(event_id).attributes["event_type"] == "alarm"
+
+
+async def test_closed_while_home_assistant_was_down(
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, hass_storage: dict[str, Any], freezer
+) -> None:
+    opened = dt_util.utcnow().timestamp() - 400
+    hass_storage[f"garage_door_ble.open_alarm.{entry_with_key.entry_id}"] = {
+        "version": 1,
+        "key": f"garage_door_ble.open_alarm.{entry_with_key.entry_id}",
+        "data": to_stored(AlarmSettings(), AlarmState(Phase.OPEN, opened, warned=True)),
+    }
+    await setup(hass, entry_with_key)
+    inject(hass, short_packet())  # status only, no position yet
+    await hass.async_block_till_done()
+    tick(hass, freezer, 60)
+    await hass.async_block_till_done()
+    event_id = entity_id(hass, "event", "open_alarm")
+    assert hass.states.get(event_id).state == "unknown"
+
+    inject(hass, long_packet(position=0))
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id(hass, "sensor", "open_level")).state == "closed"
+    assert hass.states.get(event_id).attributes["event_type"] == "cleared"  # the warning before the restart
+
+
+async def test_a_drive_out_of_reach_has_no_level(hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer) -> None:
+    """E.g. Bluetooth switched off at the drive: the last position may be long
+    outdated, so no level and no messages until it is heard again."""
+    await setup(hass, entry_with_key)
+    level_id, event_id = entity_id(hass, "sensor", "open_level"), entity_id(hass, "event", "open_alarm")
+    inject(hass, long_packet(position=100))
+    await hass.async_block_till_done()
+    assert hass.states.get(level_id).state == "open"
+
+    entry_with_key.runtime_data.coordinator._async_handle_unavailable(service_info(long_packet(position=100)))
+    await hass.async_block_till_done()
+    assert hass.states.get(level_id).state == "unknown"
+    assert hass.states.get(level_id).attributes.get("since") is None
+    tick(hass, freezer, 600)
+    await hass.async_block_till_done()
+    assert hass.states.get(event_id).state == "unknown"  # no warning, no alarm
+    assert hass.states.get(entity_id(hass, "button", "acknowledge_alarm")).state != "unavailable"
+
+    inject(hass, long_packet(position=99))  # Bluetooth reports only changed advertisements
+    await hass.async_block_till_done()
+    assert hass.states.get(level_id).state == "alarm"  # open all along, as far as we know
+    assert hass.states.get(event_id).attributes["event_type"] == "alarm"
 
 
 async def test_removing_the_entry_removes_the_settings(
