@@ -73,6 +73,27 @@ async def test_both_packets_learn_product_and_flags(
     assert device.serial_number == str(SERIAL)
 
 
+async def test_the_status_packet_alone_gives_the_flags(
+    hass: HomeAssistant, entry_sensors_only: MockConfigEntry, freezer
+) -> None:
+    """A passive scanner may see only the status packet of a resting drive."""
+    await _setup(hass, entry_sensors_only)
+    inject(hass, short_packet(position=0, low_battery=True))
+    await hass.async_block_till_done()
+
+    assert hass.states.get(BATTERY).state == "on"
+    assert hass.states.get(MOVING).state == "off"
+    assert hass.states.get(POSITION).state == "unknown"
+    assert entry_sensors_only.data[CONF_PRODUCT_NAME] == "Supramatic Serie 4"
+
+    # Repeated unchanged, the packet is not reported again: its moving flag gets stale.
+    freezer.tick(31)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(MOVING).state == "unknown"
+    assert hass.states.get(BATTERY).state == "on"
+
+
 async def test_moving_from_status_flag_then_position(
     hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer
 ) -> None:

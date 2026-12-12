@@ -16,14 +16,14 @@ first) yields the byte sequence expected by the original parser -
 `combine_manufacturer_payloads()` reproduces that. `scan_devices()` in
 discovery.py therefore collects over the entire scan window.
 
-An *idle* drive, however, was observed emitting ONLY the long (17-byte) packet -
-byte-identical, for minutes on end (a 5-minute idle capture never once saw the
-short packet); the short "status" packet shows up mainly around activity. So
-"scan longer" does not help at rest. The long packet alone still carries the
-serial number and - for product_class 2 - the opening position and maintenance
-flag, so `from_scan()` does a partial parse of it (see `_parse_long_packet_only`
-and LONG_PACKET_MIN_LEN); the status flags stay None until the short packet is
-seen.
+Which packet a *resting* drive keeps sending depends on how it is scanned: an
+active scan (the long packet comes as scan response) was observed seeing ONLY
+the long packet for minutes, a passive scanner (e.g. a Bluetooth proxy) ONLY the
+short status packet; both show up around activity. So "scan longer" does not
+help at rest, and `from_scan()` parses a lone packet as far as it goes: the long
+one for the serial and - for product_class 2 - position and maintenance flag
+(see `_parse_long_packet_only` and LONG_PACKET_MIN_LEN), the short one for the
+product and the status flags (`_parse_status_packet_only`).
 """
 
 from __future__ import annotations
@@ -55,11 +55,13 @@ PRODUCT_TYPE_NAMES = {
 # packet (see the module docstring). On every device verified so far (Supramatic
 # S4, product_class 2) the long packet is 17 bytes: it carries product_data[4:]
 # plus the 8-byte serial number, while the short (6-byte) packet carries
-# product_id/class, the status byte and product_data[0:4]. An *idle* drive was
-# observed emitting ONLY the long packet for minutes at a time (the short packet
-# appears mainly around activity), so this is the minimum length at which a lone
-# packet can still yield the serial and - for product_class 2 - the position.
+# product_id/class, the status byte and product_data[0:4]. A resting drive may
+# send only one of the two (see the module docstring), so this is the minimum
+# length at which a lone packet is taken for the long one.
 LONG_PACKET_MIN_LEN = 17
+# product_id, product_class, the status byte and product_data[1]: enough for the
+# status flags.
+STATUS_PACKET_MIN_LEN = 4
 
 
 def _bit(b: int, position: int) -> bool:
@@ -124,11 +126,11 @@ class AdvertisementInfo:
     ) -> AdvertisementInfo:
         """Parse whatever was captured. With both advertisement packets a full
         parse runs (product info + status flags + position + serial). With only
-        one packet - the common case for an *idle* drive, which keeps sending just
-        its long packet (see module docstring / LONG_PACKET_MIN_LEN) - a partial
-        parse recovers the serial and, when `product_class` is supplied (the long
-        packet doesn't carry it; pass it from the device registry), the opening
-        position; the status flags stay None until the short packet is seen."""
+        one packet - the common case for a resting drive (see module docstring) -
+        a partial parse: the long packet gives the serial and, when
+        `product_class` is supplied (the long packet doesn't carry it; pass it
+        from the device registry), the opening position; the short packet gives
+        the product and the status flags."""
         info = cls(address=address, rssi=rssi, raw_manufacturer_data=[p.hex() for p in payloads])
         if not payloads:
             return info
@@ -136,8 +138,10 @@ class AdvertisementInfo:
         try:
             if len(distinct) >= 2:
                 info._parse(combine_manufacturer_payloads(distinct))
-            else:
+            elif len(distinct[0]) >= LONG_PACKET_MIN_LEN:
                 info._parse_long_packet_only(distinct[0], product_class)
+            else:
+                info._parse_status_packet_only(distinct[0])
         except Exception as exc:  # advertisement parsing must never crash a scan
             info.parse_error = f"{type(exc).__name__}: {exc}"
         return info
@@ -152,14 +156,6 @@ class AdvertisementInfo:
         packet, whereas the status flags (in_action, low_battery, relais, ...) sit
         in the short packet and stay None until it is seen. product_class cannot be
         read from the long packet alone, so the caller supplies it."""
-        if len(packet) < LONG_PACKET_MIN_LEN:
-            self.parse_error = (
-                f"only 1 manufacturer-data packet seen ({len(packet)} bytes), too short to be the "
-                "long packet that carries the serial/position - the drive splits its advertisement "
-                "across two packets, and the second appears mainly around activity"
-            )
-            return
-
         # Serial is the last 8 bytes of the combined frame, i.e. of the long packet
         # (see _parse: data[17:25] with a 25-byte combined frame).
         self.serial_no = struct.unpack_from("<Q", packet, len(packet) - 8)[0]
@@ -173,10 +169,22 @@ class AdvertisementInfo:
             "appears mainly around activity"
         )
 
+    def _parse_status_packet_only(self, packet: bytes) -> None:
+        """Best-effort parse from the short status packet alone: product and status
+        flags; position, maintenance flag and serial are in the long packet."""
+        if len(packet) < STATUS_PACKET_MIN_LEN:
+            self.parse_error = f"only 1 manufacturer-data packet seen ({len(packet)} bytes), too short to parse"
+            return
+        self._parse(COMPANY_ID.to_bytes(2, "little") + packet)
+        self.parse_error = (
+            "only the short status packet seen - position, maintenance flag and serial "
+            "need the long packet, which appears mainly around activity"
+        )
+
     def _parse(self, data: bytes) -> None:
         # BLEAdvertisementData.ParseData
-        if len(data) < 4:
-            self.parse_error = "not enough raw data for product class/ID"
+        if len(data) < 2 + STATUS_PACKET_MIN_LEN:
+            self.parse_error = "not enough raw data for the product and the status flags"
             return
         product_id, product_class = data[2], data[3]
         self.product_class = product_class
@@ -184,13 +192,6 @@ class AdvertisementInfo:
         self.product_name = PRODUCT_TYPE_NAMES.get((product_class, product_id)) or PRODUCT_TYPE_NAMES.get(
             (product_class, None)
         )
-
-        if len(data) < 17:
-            self.parse_error = (
-                f"only {len(data)} of the required >=17 bytes seen "
-                "(maybe not both advertisement packets were captured during the scan)"
-            )
-            return
 
         status_byte = data[4]
         self.is_blue_secur = _bit(status_byte, 1)
@@ -203,15 +204,14 @@ class AdvertisementInfo:
 
         # BlueSecurAdvertisementService/ServiceProduct receive the same 13 bytes from here on
         product_data = data[4:17]
-        if len(product_data) >= 2:
-            b1 = product_data[1]
-            self.warning_time = _bit(b1, 1)
-            self.emergency_mode = _bit(b1, 2)
-            self.low_battery = _bit(b1, 3)
-            self.teached_control = not _bit(b1, 7)
-            self.vacation_mode = _bit(b1, 8)
+        b1 = product_data[1]
+        self.warning_time = _bit(b1, 1)
+        self.emergency_mode = _bit(b1, 2)
+        self.low_battery = _bit(b1, 3)
+        self.teached_control = not _bit(b1, 7)
+        self.vacation_mode = _bit(b1, 8)
 
-        if product_class == 1 and len(product_data) >= 1:
+        if product_class == 1:
             # HetBlueSecurAdvertisementService.ParseData replaces the ServiceProduct base fields entirely
             self.relais1_open = _bit(product_data[0], 1)
             self.relais2_open = _bit(product_data[0], 2)
@@ -225,3 +225,5 @@ class AdvertisementInfo:
         # of the same device (see protocol.QrText).
         if len(data) >= 25:
             self.serial_no = struct.unpack_from("<Q", data, 17)[0]
+        else:
+            self.parse_error = f"only {len(data)} of 25 bytes seen - the fields behind them stay unknown"

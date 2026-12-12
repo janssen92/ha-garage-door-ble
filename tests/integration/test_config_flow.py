@@ -34,6 +34,7 @@ from custom_components.garage_door_ble.drive_lib.protocol import QrText
 from .conftest import (
     ADDRESS,
     OTHER_ADDRESS,
+    THIRD_ADDRESS,
     full_payload,
     inject,
     long_packet,
@@ -231,6 +232,7 @@ async def test_no_drive_in_range_offers_to_search_again(hass: HomeAssistant, sca
     assert result["step_id"] == "none_found"  # still nothing
 
     inject(hass, long_packet())
+    inject(hass, long_packet(serial=SERIAL_V3), OTHER_ADDRESS)
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.MENU
     assert result["step_id"] == "user"
@@ -291,8 +293,9 @@ async def test_a_door_already_set_up_is_ignored(
 ) -> None:
     inject(hass, long_packet())
     inject(hass, long_packet(serial=SERIAL_V3), OTHER_ADDRESS)
+    inject(hass, long_packet(serial=SERIAL_V3), THIRD_ADDRESS)
     result = await _start(hass)
-    assert result["description_placeholders"] == {"count": "1"}
+    assert result["description_placeholders"] == {"count": "2"}
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "identify"})
     inject(hass, short_packet(moving=True))
     assert await _still_identifying(hass, result["flow_id"])
@@ -347,8 +350,30 @@ async def test_the_list_after_no_movement_is_current(hass: HomeAssistant, scanne
     assert result["step_id"] == "choose"
 
 
+async def test_the_only_drive_needs_no_identifying(hass: HomeAssistant, scanners: MagicMock) -> None:
+    inject(hass, long_packet())
+    inject(hass, long_packet(serial=SERIAL_V3), OTHER_ADDRESS)
+    MockConfigEntry(domain=DOMAIN, unique_id=OTHER_ADDRESS, title="Garage", data={}).add_to_hass(hass)
+    result = await _start(hass)
+    assert result["type"] is FlowResultType.MENU
+    assert result["step_id"] == "choose"
+    assert result["description_placeholders"]["address"] == ADDRESS
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "sensors_only"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["result"].unique_id == ADDRESS
+
+
+async def test_the_list_after_all_got_set_up_searches_again(hass: HomeAssistant, scanners: MagicMock) -> None:
+    result = await _not_identified(hass)
+    for address in (ADDRESS, OTHER_ADDRESS):
+        MockConfigEntry(domain=DOMAIN, unique_id=address, title="Garage", data={}).add_to_hass(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "pick"})
+    assert result["step_id"] == "none_found"
+
+
 async def test_pick_from_the_list(hass: HomeAssistant, scanners: MagicMock) -> None:
     inject(hass, long_packet())
+    inject(hass, long_packet(serial=SERIAL_V3), OTHER_ADDRESS)
     result = await _start(hass)
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "pick"})
     assert result["type"] is FlowResultType.FORM
