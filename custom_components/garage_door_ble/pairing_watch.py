@@ -1,8 +1,8 @@
 """Warning when a paired drive accepts new pairings.
 
 Anyone in Bluetooth range who has the drive's QR text could then pair and move
-the door. The flag sits in the short status packet, which an idle drive rarely
-sends: the last value seen counts, and while none has been seen (after a
+the door. The flag sits in the short status packet, which some scanners see from a
+resting drive only rarely: the last value seen counts, and while none has been seen (after a
 restart or reload) a warning stays as it is.
 """
 

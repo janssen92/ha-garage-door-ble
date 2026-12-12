@@ -16,9 +16,9 @@ CONF_PRODUCT_ID: Final = "product_id"
 CONF_PRODUCT_NAME: Final = "product_name"
 CONF_SERIAL_NO: Final = "serial_no"
 
-# The short "status" advertisement packet (moving, low battery, ...) is mostly
-# sent around activity - an idle drive keeps sending only the long packet. A
-# status flag older than this is not trusted for the moving state any more.
+# The short "status" advertisement packet (moving, low battery, ...) is reported
+# only when it changes, and some scanners see it only around activity. A status
+# flag older than this is not trusted for the moving state any more.
 STATUS_PACKET_TTL: Final = 30.0
 # Without a fresh status packet the door counts as moving while its position
 # changed within this many seconds.

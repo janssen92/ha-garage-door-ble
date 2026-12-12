@@ -1,8 +1,9 @@
 """Binary sensors from the drive's advertisement.
 
 Except for `moving` and `maintenance_required`, these come from the short
-status packet, which an idle drive rarely sends - they can stay unknown for a
-long time after a restart and show the last value seen afterwards.
+status packet, which some scanners see from a resting drive only rarely - they
+can stay unknown for a long time after a restart and show the last value seen
+afterwards.
 """
 
 from __future__ import annotations

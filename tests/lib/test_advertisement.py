@@ -50,16 +50,32 @@ def test_from_scan_no_payloads():
     assert info.raw_manufacturer_data == []
 
 
-def test_from_scan_single_short_packet_parses_nothing():
-    # A lone packet shorter than the long (serial/position-carrying) packet can't
-    # be decoded - honest parse_error, no faked fields, and no misleading
-    # "scan longer" (an idle drive only ever sends the one packet).
+def test_from_scan_single_status_packet_gives_the_status_flags():
+    # Seen through a passive scanner, a resting drive only sends the short status
+    # packet; position, maintenance and serial need the long one.
+    full = _make_full_payload(product_id=1, product_class=2)
+    info = AdvertisementInfo.from_scan("AA:BB:CC:DD:EE:01", -86, [full[:6]])
+
+    assert (info.product_id, info.product_class, info.product_name) == (1, 2, "Supramatic Serie 4")
+    assert info.is_blue_secur is True
+    assert info.admin_teached is True
+    assert info.in_action is False
+    assert info.low_battery is True
+    assert info.vacation_mode is True
+    assert info.teached_control is True
+    assert info.opening_progress_percent is None
+    assert info.maintenance_required is None
+    assert info.serial_no is None
+    assert info.parse_error is not None
+    assert "status packet" in info.parse_error
+
+
+def test_from_scan_a_too_short_single_packet_parses_nothing():
     info = AdvertisementInfo.from_scan("AA:BB:CC:DD:EE:FF", -60, [b"\x01\x02"])
     assert info.parse_error is not None
     assert "too short" in info.parse_error
-    assert "scan longer" not in info.parse_error
+    assert info.product_class is None
     assert info.serial_no is None
-    assert info.opening_progress_percent is None
 
 
 def test_from_scan_single_long_packet_with_class_hint_gives_position_and_serial():
@@ -94,7 +110,17 @@ def test_from_scan_single_long_packet_without_class_hint_gives_serial_only():
 def test_from_scan_two_payloads_too_short_sets_parse_error():
     info = AdvertisementInfo.from_scan("AA:BB:CC:DD:EE:FF", -60, [b"\x01", b"\x02\x03"])
     assert info.parse_error is not None
-    assert ">=17" in info.parse_error
+    assert "status flags" in info.parse_error
+
+
+def test_from_scan_two_incomplete_payloads_give_what_they_carry():
+    full = _make_full_payload(product_id=1, product_class=2)
+    info = AdvertisementInfo.from_scan("AA:BB:CC:DD:EE:FF", -60, [full[:6], full[6:14]])
+    assert info.low_battery is True
+    assert info.opening_progress_percent == 40.0
+    assert info.serial_no is None
+    assert info.parse_error is not None
+    assert "of 25 bytes" in info.parse_error
 
 
 def test_from_scan_uses_the_latest_version_of_each_packet():

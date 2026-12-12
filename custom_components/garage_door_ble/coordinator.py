@@ -4,14 +4,16 @@ No connection and no key needed. The drive splits its advertisement across a
 short "status" packet and a long packet (position, maintenance, serial), and
 Home Assistant hands us one manufacturer-data payload per advertisement - so
 the latest payload of each kind is kept and both are parsed together, exactly
-what `AdvertisementInfo.from_scan` expects. An idle drive sends only the long
-packet for minutes on end, hence the status flags can be old; see `moving`.
+what `AdvertisementInfo.from_scan` expects. A resting drive repeats one of the
+two unchanged (which one depends on the scanner), and Bluetooth reports a
+repeated packet only once - hence the status flags can be old; see `moving`.
 """
 
 from __future__ import annotations
 
 import logging
 import time
+from datetime import datetime
 
 from homeassistant.components.bluetooth import (
     BluetoothChange,
@@ -123,7 +125,7 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
             self._cancel_recheck = async_call_later(self.hass, min(deadlines) - now + 0.1, self._async_recheck)
 
     @callback
-    def _async_recheck(self, _now) -> None:
+    def _async_recheck(self, _now: datetime) -> None:
         self._cancel_recheck = None
         self.async_update_listeners()
         self._schedule_recheck()
@@ -148,17 +150,21 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
                 self._position_time = time.monotonic()
             self._position = position
 
-        if info.product_class is not None and info.product_class != self.product_class:
-            self.product_class = info.product_class
+        new_class = info.product_class is not None and info.product_class != self.product_class
+        # The status packet alone brings the product, the serial follows with the long one.
+        new_serial = info.serial_no is not None and str(info.serial_no) != self.entry.data.get(CONF_SERIAL_NO)
+        if new_class or new_serial:
+            self.product_class = info.product_class or self.product_class
             self._remember_product(info)
 
     def _remember_product(self, info: AdvertisementInfo) -> None:
-        """Persist product data learned from a full parse, so the long packet
+        """Persist product data learned from the advertisement, so the long packet
         alone can be parsed after a restart, and fill in the device entry."""
+        old = self.entry.data
         data = {
-            **self.entry.data,
-            CONF_PRODUCT_CLASS: info.product_class,
-            CONF_PRODUCT_ID: info.product_id,
+            **old,
+            CONF_PRODUCT_CLASS: self.product_class,
+            CONF_PRODUCT_ID: info.product_id if info.product_id is not None else old.get(CONF_PRODUCT_ID),
             CONF_PRODUCT_NAME: info.product_name or self.entry.data.get(CONF_PRODUCT_NAME),
             CONF_SERIAL_NO: str(info.serial_no) if info.serial_no is not None else self.entry.data.get(CONF_SERIAL_NO),
         }
