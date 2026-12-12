@@ -80,7 +80,7 @@ class DriveClient:
             raise
         return self
 
-    async def __aexit__(self, *exc_info) -> None:
+    async def __aexit__(self, *exc_info: object) -> None:
         try:
             await self._transport.stop_notify()
         except Exception as exc:

@@ -170,8 +170,7 @@ def pairing_error(exc: DriveError | ValueError) -> str:
             return "disconnected"
         case DriveUnreachable():
             return "cannot_connect"
-        case _:
-            return "unknown"
+    return "unknown"
 
 
 class DriveConfigFlow(ConfigFlow, domain=DOMAIN):

@@ -11,7 +11,6 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-import garage_door_ble_cli  # noqa: F401  (puts the library on sys.path)
 from drive_lib import BC_SERVICE, Credentials
 from drive_lib import protocol as p
 from drive_lib.advertisement import COMPANY_ID

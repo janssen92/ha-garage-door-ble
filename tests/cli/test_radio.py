@@ -2,7 +2,6 @@
 
 import pytest
 
-import garage_door_ble_cli  # noqa: F401  (puts the library on sys.path)
 from garage_door_ble_cli.radio import ENV_VAR_PROXY_HOST, ENV_VAR_PROXY_KEY, LocalRadio, ProxyError, open_radio
 
 

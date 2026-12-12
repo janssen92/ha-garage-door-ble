@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from bleak import BleakClient
+from bleak.backends.characteristic import BleakGATTCharacteristic
 from bleak.exc import BleakError
 
 from .errors import DriveUnreachable
@@ -68,6 +69,7 @@ class BleakTransport(BleTransport):
 
     async def connect(self) -> None:
         if self._client is None:
+            assert self._address is not None, "neither an address nor a client"
             self._client = BleakClient(
                 self._address, adapter=self._adapter, disconnected_callback=self._on_disconnected
             )
@@ -115,7 +117,7 @@ class BleakTransport(BleTransport):
     async def start_notify(self, callback: Callable[[bytes], None]) -> None:
         assert self._client is not None, "not connected"
 
-        def _on_notify(_, data: bytearray) -> None:
+        def _on_notify(_: BleakGATTCharacteristic, data: bytearray) -> None:
             callback(bytes(data))
 
         await self._client.start_notify(BC_RX, _on_notify)

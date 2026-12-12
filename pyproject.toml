@@ -17,6 +17,7 @@ dev = [
     "aiousbwatcher==1.1.2",
     "serialx==1.15.1",
     "ruff>=0.16,<0.18",
+    "mypy>=1.18",
 ]
 
 [tool.uv]
@@ -27,6 +28,11 @@ environments = ["sys_platform == 'linux'"]
 # Pillow 12.3.0 with known vulnerabilities. Nothing of it ships with the
 # integration; drop this once that package moves to an HA with Pillow >= 13.
 override-dependencies = ["pillow>=13.0.0"]
+
+[tool.mypy]
+strict = true
+follow_imports = "silent"
+files = ["custom_components/garage_door_ble"]
 
 [tool.ruff]
 line-length = 120

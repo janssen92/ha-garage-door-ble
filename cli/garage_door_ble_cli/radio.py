@@ -30,7 +30,8 @@ class ProxyError(Exception):
 class Radio(Protocol):
     scanner_factory: Callable[..., Any]
 
-    async def transport(self, address: str) -> BleakTransport: ...
+    async def transport(self, address: str) -> BleakTransport:
+        """A not yet connected transport to the drive at `address`."""
 
 
 class LocalRadio:
