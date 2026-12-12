@@ -25,22 +25,29 @@ class GattClient(Protocol):
     Home Assistant's Bluetooth stack (which subclass it) have it."""
 
     @property
-    def is_connected(self) -> bool: ...
+    def is_connected(self) -> bool:
+        """Whether the link is up."""
 
     @property
-    def mtu_size(self) -> int: ...
+    def mtu_size(self) -> int:
+        """The negotiated ATT MTU."""
 
-    async def connect(self) -> None: ...
+    async def connect(self) -> None:
+        """Connects to the drive."""
 
-    async def disconnect(self) -> None: ...
+    async def disconnect(self) -> None:
+        """Ends the link."""
 
-    async def write_gatt_char(self, char_specifier: str, data: bytes, /, response: bool) -> None: ...
+    async def write_gatt_char(self, char_specifier: str, data: bytes, /, response: bool) -> None:
+        """Writes to a characteristic."""
 
     async def start_notify(
         self, char_specifier: str, callback: Callable[[BleakGATTCharacteristic, bytearray], None], /
-    ) -> None: ...
+    ) -> None:
+        """Subscribes to a characteristic's notifications."""
 
-    async def stop_notify(self, char_specifier: str, /) -> None: ...
+    async def stop_notify(self, char_specifier: str, /) -> None:
+        """Ends the subscription."""
 
 
 class BleakTransport(BleTransport):

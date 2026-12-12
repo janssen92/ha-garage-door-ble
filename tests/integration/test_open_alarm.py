@@ -430,6 +430,18 @@ async def test_blueprint_sends_alarm_with_buttons(
     assert telegram["inline_keyboard"] == [f"Quittieren:/GARAGE_DOOR_ACK {door}, Schließen:/GARAGE_DOOR_CLOSE {door}"]
 
 
+async def test_blueprint_clears_an_alarm_right_after_it(hass: HomeAssistant, blueprint_automation: Blueprint) -> None:
+    """Runs are parallel, but each starts eagerly and sends before the next event: the clearing comes last."""
+    door, calls = blueprint_automation
+    now = dt_util.utcnow()
+    hass.states.async_set(door, now.isoformat(), {"event_type": "alarm", "since": now.isoformat()})
+    hass.states.async_set(door, (now + timedelta(seconds=1)).isoformat(), {"event_type": "cleared"})
+    await hass.async_block_till_done()
+    messages = [call.data["message"] for call in calls["notify"]]
+    assert len(messages) == 2
+    assert messages[-1] == "clear_notification"
+
+
 async def test_blueprint_acknowledge_from_the_app_and_clear(
     hass: HomeAssistant, blueprint_automation: Blueprint, freezer: FrozenDateTimeFactory
 ) -> None:

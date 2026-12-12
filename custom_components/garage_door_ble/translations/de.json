@@ -51,9 +51,9 @@
     "error": {
       "qr_invalid": "Das ist nicht der Text des QR-Codes vom Antrieb (Version 2 oder 3), oder er ist unvollständig.",
       "qr_wrong_drive": "Dieser QR-Code gehört zu einem anderen Antrieb.",
-      "pairing_window_closed": "Der Antrieb nimmt keine neue Kopplung an. Meist ist er schon gekoppelt: den Bluetooth-Reset machen (Schritte oben) und erneut versuchen, solange das Bluetooth-Symbol blinkt. Bei einem gekoppelten Antrieb schaltet die Bluetooth-Taste Bluetooth nur aus und an.",
+      "pairing_window_closed": "Der Antrieb nimmt keine neue Kopplung an. Meist ist er schon gekoppelt (App, Home Assistant, ein Werkzeug). Noch einmal nah am Antrieb versuchen; lehnt er wieder ab, den Bluetooth-Reset machen (Schritte oben; er beendet auch den Zugang der App und anderer Bluetooth-Nutzer) und erneut versuchen, solange das Bluetooth-Symbol blinkt. Bei einem gekoppelten Antrieb schaltet die Bluetooth-Taste Bluetooth nur aus und an.",
       "registration_rejected": "Der Antrieb hat die Kopplung abgelehnt: {error}",
-      "disconnected": "Der Antrieb hat die Verbindung getrennt, bevor er einen Schlüssel vergeben hat: {error} Meist ist er schon gekoppelt: Bluetooth-Reset machen (Schritte oben), dann erneut versuchen.",
+      "disconnected": "Der Antrieb hat die Verbindung getrennt, bevor er einen Schlüssel vergeben hat: {error} Noch einmal nah am Antrieb versuchen. Trennt er wieder, ist er meist schon gekoppelt: Bluetooth-Reset machen (Schritte oben; er beendet auch den Zugang der App und anderer Bluetooth-Nutzer), dann erneut versuchen.",
       "outcome_unknown": "Der Antrieb hat das Koppeln nicht bestätigt: {error} Möglicherweise hat er einen Schlüssel vergeben, der nicht angekommen ist. Erneut versuchen; lehnt er ab, ist vorher der Bluetooth-Reset nötig (Schritte oben).",
       "cannot_connect": "Der Antrieb ist nicht erreichbar: {error} Ein Bluetooth-Adapter oder BT-Proxy, der verbinden kann, muss in Reichweite sein.",
       "unknown": "Koppeln fehlgeschlagen: {error}"
