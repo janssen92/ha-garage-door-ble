@@ -13,6 +13,8 @@ from .controller import DriveController
 from .coordinator import HoermannCoordinator
 from .door import Door
 from .hoermann_lib import Credentials
+from .operating_data import OperatingDataCoordinator
+from .pairing_watch import async_forget_pairing_window, async_watch_pairing_window
 
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.COVER, Platform.LIGHT, Platform.SENSOR]
 
@@ -22,6 +24,7 @@ class HoermannData:
     coordinator: HoermannCoordinator
     # None for a sensors-only entry (no key yet)
     door: Door | None
+    operating_data: OperatingDataCoordinator | None = None
 
 
 type HoermannConfigEntry = ConfigEntry[HoermannData]
@@ -42,16 +45,29 @@ def credentials_from_entry(entry: ConfigEntry) -> Credentials | None:
 async def async_setup_entry(hass: HomeAssistant, entry: HoermannConfigEntry) -> bool:
     coordinator = HoermannCoordinator(hass, entry)
     credentials = credentials_from_entry(entry)
-    door = Door(hass, coordinator, DriveController(hass, credentials, entry.title)) if credentials else None
-    entry.runtime_data = HoermannData(coordinator=coordinator, door=door)
+    controller = DriveController(hass, credentials, entry.title) if credentials else None
+    door = Door(hass, coordinator, controller) if controller else None
+    operating_data = OperatingDataCoordinator(hass, entry, coordinator, controller) if controller else None
+    entry.runtime_data = HoermannData(coordinator=coordinator, door=door, operating_data=operating_data)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # Start listening only once the entities exist, so none misses the first update.
     entry.async_on_unload(coordinator.async_start())
     if door is not None:
         entry.async_on_unload(door.async_start())
+    if operating_data is not None:
+        entry.async_on_unload(operating_data.async_start())
+        entry.async_on_unload(async_watch_pairing_window(hass, entry, coordinator))
+    else:
+        async_forget_pairing_window(hass, entry)
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: HoermannConfigEntry) -> bool:
+    if entry.disabled_by is not None:  # a reload keeps the warning, disabling ends it
+        async_forget_pairing_window(hass, entry)
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: HoermannConfigEntry) -> None:
+    async_forget_pairing_window(hass, entry)

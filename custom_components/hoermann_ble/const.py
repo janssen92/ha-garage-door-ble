@@ -57,3 +57,13 @@ MENU_AFTERGLOW: Final = 26  # read from the drive after the first run
 CONTROL_TIMEOUT: Final = 20.0
 # Pairing waits up to 20 s for the drive's acknowledgement and 15 s for the key.
 PAIRING_TIMEOUT: Final = 60.0
+
+# Operating data (hours, cycles, last event) is read this many seconds after a
+# run has ended - the drive is surely in reach then - and at least this often.
+OPERATING_DATA_AFTER_RUN: Final = 10.0
+OPERATING_DATA_INTERVAL: Final = 3600.0
+# A failed read is tried once more after this many seconds (after a restart the
+# Bluetooth proxies may not be connected yet).
+OPERATING_DATA_RETRY: Final = 120.0
+# Reads in the background may take longer than a command: a command cancels them.
+BACKGROUND_TIMEOUT: Final = 60.0

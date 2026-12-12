@@ -73,6 +73,9 @@ class SimDrive:
     received_channels: list[int] = field(default_factory=list)
     # Menu settings by wire byte (menu group), answered to GET_SELECTED_PROPERTIES.
     properties: dict[int, int] = field(default_factory=dict)
+    # Service counters (type -> value) and log entries (tag, timestamp, data), newest first.
+    service_data: dict[int, int] = field(default_factory=dict)
+    log: list[tuple[int, int, bytes]] = field(default_factory=list)
     rejected: list[str] = field(default_factory=list)
     connections: int = 0
     _link: _Link | None = None
@@ -196,6 +199,14 @@ class SimDrive:
             groups = [group for group in message[6:] if group != 0xFF and group in self.properties]
             answer = bytes([len(groups)]) + b"".join(struct.pack("<Bh", g, self.properties[g]) for g in groups)
             self._notify_signed(link, p.NOTIF_PROPERTIES_LIST_END, answer)
+        elif command_id == p.READ_SERVICE_DATA_COMMAND_ID:
+            items = list(self.service_data.items())
+            answer = bytes([len(items)]) + b"".join(struct.pack("<IB", value, kind) for kind, value in items)
+            self._notify_signed(link, p.NOTIF_SERVICE_DATA_END, answer)
+        elif command_id == p.GET_LOG_COMMAND_ID:
+            for tag, timestamp, data in self.log:
+                self._notify_signed(link, p.NOTIF_LOG, bytes([len(data), tag]) + struct.pack("<I", timestamp) + data)
+            self._notify_signed(link, p.NOTIF_LOG_END)
         else:
             self._reject(f"command {command_id:#06x} not simulated")
 

@@ -71,6 +71,34 @@
     "sensor": {
       "position": {
         "name": "Position"
+      },
+      "operating_hours": {
+        "name": "Operating hours"
+      },
+      "cycles": {
+        "name": "Door cycles"
+      },
+      "last_event": {
+        "name": "Last event",
+        "state": {
+          "register_root": "Device paired",
+          "relais": "Relay switched",
+          "blocked_admin": "Admin blocked",
+          "blocked_user": "User blocked",
+          "blocked_otk": "One-time key blocked",
+          "executed_admin_action": "Admin action",
+          "clocktime_changed": "Clock changed",
+          "action_rejected": "Action rejected",
+          "impuls_with_clock": "Command"
+        },
+        "state_attributes": {
+          "time": {
+            "name": "Time"
+          },
+          "channel": {
+            "name": "Channel"
+          }
+        }
       }
     },
     "light": {
@@ -94,6 +122,15 @@
     },
     "not_started": {
       "message": "The command was sent, but the door did not start moving."
+    },
+    "drive_busy": {
+      "message": "The drive is busy with another command."
+    }
+  },
+  "issues": {
+    "pairing_window_open": {
+      "title": "Pairing window of {name} is open",
+      "description": "{name} is paired, but its drive accepts new pairings. Anyone in Bluetooth range who has the QR text from its nameplate can pair another device and move the door. Check the drive: it should accept new pairings only right after its Bluetooth button was pressed."
     }
   }
 }

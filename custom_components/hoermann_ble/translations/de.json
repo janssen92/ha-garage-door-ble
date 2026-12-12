@@ -71,6 +71,34 @@
     "sensor": {
       "position": {
         "name": "Position"
+      },
+      "operating_hours": {
+        "name": "Betriebsstunden"
+      },
+      "cycles": {
+        "name": "Torzyklen"
+      },
+      "last_event": {
+        "name": "Letztes Ereignis",
+        "state": {
+          "register_root": "Gerät gekoppelt",
+          "relais": "Relais geschaltet",
+          "blocked_admin": "Admin gesperrt",
+          "blocked_user": "Benutzer gesperrt",
+          "blocked_otk": "Einmalschlüssel gesperrt",
+          "executed_admin_action": "Admin-Aktion",
+          "clocktime_changed": "Uhrzeit geändert",
+          "action_rejected": "Aktion abgelehnt",
+          "impuls_with_clock": "Fahrbefehl"
+        },
+        "state_attributes": {
+          "time": {
+            "name": "Zeit"
+          },
+          "channel": {
+            "name": "Kanal"
+          }
+        }
       }
     },
     "light": {
@@ -94,6 +122,15 @@
     },
     "not_started": {
       "message": "Der Befehl wurde gesendet, aber das Tor ist nicht losgefahren."
+    },
+    "drive_busy": {
+      "message": "Der Antrieb ist mit einem anderen Befehl beschäftigt."
+    }
+  },
+  "issues": {
+    "pairing_window_open": {
+      "title": "Kopplungsfenster von {name} ist offen",
+      "description": "{name} ist gekoppelt, aber der Antrieb nimmt neue Kopplungen an. Wer in Bluetooth-Reichweite ist und den QR-Text vom Typenschild hat, kann ein weiteres Gerät koppeln und das Tor bewegen. Bitte den Antrieb prüfen: Neue Kopplungen sollte er nur direkt nach einem Druck auf seine Bluetooth-Taste annehmen."
     }
   }
 }

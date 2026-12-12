@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from sim_drive import SimDrive
 
-from custom_components.hoermann_ble.controller import DriveController, _async_connected, _drive_lock
+from custom_components.hoermann_ble.controller import DriveController, _async_connected, _link
 from custom_components.hoermann_ble.hoermann_lib import (
     DriveDisconnected,
     DriveUnreachable,
@@ -193,7 +193,7 @@ async def test_one_connection_per_drive(hass: HomeAssistant, controller: DriveCo
             "custom_components.hoermann_ble.controller.establish_connection", return_value=drive.bleak_client()
         ) as connect,
     ):
-        async with _drive_lock(hass, ADDRESS):
+        async with _link(hass, ADDRESS).lock:
             task = asyncio.create_task(controller.async_send_channel(4))
             for _ in range(5):
                 await asyncio.sleep(0)
