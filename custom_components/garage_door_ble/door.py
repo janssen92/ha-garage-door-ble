@@ -15,6 +15,7 @@ import logging
 import re
 import time
 from collections.abc import Callable
+from datetime import datetime
 from enum import StrEnum
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
@@ -35,7 +36,9 @@ from .const import (
     STOP_CONFIRM_TIMEOUT,
     STOP_END_MARGIN,
     STOP_FRESH_POSITION,
+    STOP_LATENCY,
     STOP_LOCKOUT,
+    STOP_MIN_SPEED,
     VENTILATION_POSITION,
 )
 from .controller import DriveController
@@ -217,6 +220,8 @@ class Door:
             self._sending -= 1
             self._command_done = time.monotonic()
             self._notify()
+        if sent:
+            self._coordinator.async_follow_run()  # the run's positions are scan responses
         if not sent:
             if self._is_current(command, start):  # as if it had never been pressed
                 self._command, self._command_start, self._command_done, self._confirmed = previous
@@ -250,12 +255,13 @@ class Door:
 
     def _stop_still_wanted(self, since: float) -> bool:
         """The door runs right now, not only a while ago, and is not about to arrive."""
-        if not self._runs_since(since) or time.monotonic() - self._coordinator.position_time > STOP_FRESH_POSITION:
+        age = time.monotonic() - self._coordinator.position_time
+        if not self._runs_since(since) or age > STOP_FRESH_POSITION:
             return False
         position = self._coordinator.position or 0.0  # set: it changed since `since`
-        if self._coordinator.direction > 0:  # +1/-1 after any change
-            return position < 100 - STOP_END_MARGIN
-        return position > STOP_END_MARGIN
+        speed = max(self._coordinator.speed or 0.0, STOP_MIN_SPEED)
+        expected = position + self._coordinator.direction * speed * (age + STOP_LATENCY)  # direction: +1/-1
+        return STOP_END_MARGIN < expected < 100 - STOP_END_MARGIN
 
     async def _async_wait_for(self, condition: Callable[[], bool], within: float) -> bool:
         """Re-checks `condition` on every advertisement until it holds."""
@@ -351,7 +357,7 @@ class Door:
             _LOGGER.debug("%s: reading the afterglow failed, next run tries again: %s", self._controller.address, exc)
 
     @callback
-    def _async_light_off(self, _now) -> None:
+    def _async_light_off(self, _now: datetime) -> None:
         self._cancel_light_off = None
         self.light_on = False
         self._notify()

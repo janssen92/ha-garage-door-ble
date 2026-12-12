@@ -26,6 +26,7 @@ from custom_components.garage_door_ble.const import (
     CONF_PRODUCT_ID,
     DEFAULT_AFTERGLOW,
     MENU_AFTERGLOW,
+    RUN_SCAN_DURATION,
 )
 from custom_components.garage_door_ble.door import Command, Decision, DoorState, afterglow_seconds, decide, door_state
 from custom_components.garage_door_ble.drive_lib.errors import DriveDisconnected
@@ -237,6 +238,17 @@ async def test_second_press_while_sending_is_rejected(hass: HomeAssistant, drive
     assert drive.channels == [CHANNEL_CLOSE]
 
 
+async def test_a_command_starts_an_active_scan(hass: HomeAssistant, drive: Drive, active_scan: AsyncMock) -> None:
+    """The run's positions are scan responses - and the stop needs them."""
+    drive.at(0)
+    await _settle(hass)
+    # positions only: no "moving" status packet that would start the scan by itself
+    drive.reaction[CHANNEL_OPEN] = lambda: [inject(hass, long_packet(position=p)) for p in (5, 10)]
+    await _cover(hass, "open_cover")
+    await _settle(hass)
+    assert active_scan.await_args_list[0].args[1] == RUN_SCAN_DURATION
+
+
 async def test_stop_on_a_running_door(hass: HomeAssistant, drive: Drive) -> None:
     drive.at(60, moving=True)
     drive.at(55, moving=True)
@@ -296,6 +308,30 @@ async def test_stop_dropped_when_the_door_arrived_while_connecting(hass: HomeAss
 async def test_stop_dropped_close_to_the_end(hass: HomeAssistant, drive: Drive, before: float, last: float) -> None:
     drive.at(before, moving=True)
     drive.at(last, moving=True)
+    await _settle(hass)
+    await _cover(hass, "stop_cover")
+    assert drive.channels == []
+
+
+async def test_stop_dropped_when_the_door_may_have_arrived_unseen(hass: HomeAssistant, drive: Drive, freezer) -> None:
+    """Between two advertisements the door moves on; one may get lost. A closing
+    door last seen at 12 % can be at its end when the impulse arrives - and an
+    impulse on a door at rest opens it."""
+    drive.at(20, moving=True)
+    freezer.tick(0.5)
+    drive.at(12, moving=True)
+    await _settle(hass)
+    await _cover(hass, "stop_cover")
+    assert drive.channels == []
+
+
+async def test_a_fast_door_is_extrapolated_with_its_own_speed(hass: HomeAssistant, drive: Drive, freezer) -> None:
+    drive.at(80, moving=True)
+    freezer.tick(0.5)
+    drive.at(60, moving=True)
+    freezer.tick(0.5)
+    drive.at(40, moving=True)  # 40 %/s
+    freezer.tick(0.5)
     await _settle(hass)
     await _cover(hass, "stop_cover")
     assert drive.channels == []

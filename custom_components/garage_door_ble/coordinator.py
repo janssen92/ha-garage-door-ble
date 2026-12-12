@@ -11,6 +11,7 @@ repeated packet only once - hence the status flags can be old; see `moving`.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from datetime import datetime
@@ -19,7 +20,6 @@ from homeassistant.components.bluetooth import (
     BluetoothChange,
     BluetoothScanningMode,
     BluetoothServiceInfoBleak,
-    async_request_active_scan,
 )
 from homeassistant.components.bluetooth.passive_update_coordinator import PassiveBluetoothDataUpdateCoordinator
 from homeassistant.config_entries import ConfigEntry
@@ -36,10 +36,14 @@ from .const import (
     DOMAIN,
     MANUFACTURER_ID,
     POSITION_SETTLE_TIME,
+    RUN_SCAN_DURATION,
+    RUN_SCAN_ROUNDS,
+    SPEED_MIN_INTERVAL,
     STATUS_PACKET_TTL,
 )
 from .drive_lib import AdvertisementInfo
 from .drive_lib.advertisement import LONG_PACKET_MIN_LEN
+from .scan import async_scan
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -66,8 +70,12 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         self._long_packet: bytes | None = None
         self._position: float | None = None
         self._position_time = 0.0
+        self._speed: float | None = None
+        self._changes_since_status = 0
         self.direction = 0  # +1 opening, -1 closing, 0 unknown/idle
         self._cancel_recheck: CALLBACK_TYPE | None = None
+        self._status_moving = False  # the status packet's in_action flag
+        self._run_scan: asyncio.Task[None] | None = None
 
     @property
     def position(self) -> float | None:
@@ -78,7 +86,26 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
 
         Bus-wide and shared: concurrent requests of several drives become one
         scan. Returns when the scan window is over."""
-        await async_request_active_scan(self.hass, ACTIVE_SCAN_DURATION)
+        await async_scan(self.hass, ACTIVE_SCAN_DURATION)
+
+    @callback
+    def async_follow_run(self) -> None:
+        """Active scans while the door runs, so its positions come in."""
+        if self._run_scan is None or self._run_scan.done():
+            self._run_scan = self.entry.async_create_background_task(
+                self.hass, self._async_follow_run(), f"{self.address} run scan"
+            )
+
+    async def _async_follow_run(self) -> None:
+        for _ in range(RUN_SCAN_ROUNDS):
+            await async_scan(self.hass, RUN_SCAN_DURATION)
+            if not self._status_moving:
+                return
+
+    @property
+    def speed(self) -> float | None:
+        """%/s between the last two position changes of the current run, None if unknown."""
+        return self._speed
 
     @property
     def position_time(self) -> float:
@@ -92,14 +119,20 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
     @property
     def moving(self) -> bool | None:
         """The status packet's `in_action` flag while it is fresh, otherwise
-        whether the position changed recently. None until anything is known."""
+        whether the position changed recently. None until anything is known.
+
+        A run whose "moving" status packet got lost must not look idle: once the
+        position changed twice since the last status packet, it wins. (Once is
+        not enough - the final position and the final status of a run arrive in
+        either order.)"""
         if self.info is None:
             return None
+        position_recent = self._position is not None and time.monotonic() - self._position_time < POSITION_SETTLE_TIME
         if self.status_fresh and self.info.in_action is not None:
-            return self.info.in_action
+            return self.info.in_action or (self._changes_since_status >= 2 and position_recent)
         if self._position is None:
             return None
-        return time.monotonic() - self._position_time < POSITION_SETTLE_TIME
+        return position_recent
 
     @callback
     def _async_handle_bluetooth_event(self, service_info: BluetoothServiceInfoBleak, change: BluetoothChange) -> None:
@@ -109,9 +142,22 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
             else:
                 self._short_packet = payload
                 self._short_packet_time = time.monotonic()
+                self._changes_since_status = 0
             self._update_info(service_info.rssi)
+            if len(payload) < LONG_PACKET_MIN_LEN and self.info is not None:
+                self._follow_status(bool(self.info.in_action))
             self._schedule_recheck()
         super()._async_handle_bluetooth_event(service_info, change)
+
+    def _follow_status(self, moving: bool) -> None:
+        """A run starts: scan along. It ended: one more scan for the final position."""
+        was_moving, self._status_moving = self._status_moving, moving
+        if moving and not was_moving:
+            self.async_follow_run()
+        elif was_moving and not moving:
+            self.entry.async_create_background_task(
+                self.hass, self.async_request_long_packet(), f"{self.address} final position scan"
+            )
 
     def _schedule_recheck(self) -> None:
         """Bluetooth only calls back on *changed* advertisements, and a resting
@@ -155,8 +201,14 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         if position is not None and position != self._position:
             # The first position seen is no change: the door does not count as moving.
             if self._position is not None:
+                now = time.monotonic()
+                elapsed = now - self._position_time
+                # Packets moments apart (e.g. via two proxies) give no usable speed.
+                measurable = self._position_time > 0 and SPEED_MIN_INTERVAL <= elapsed < POSITION_SETTLE_TIME
+                self._speed = abs(position - self._position) / elapsed if measurable else None
                 self.direction = 1 if position > self._position else -1
-                self._position_time = time.monotonic()
+                self._position_time = now
+                self._changes_since_status += 1
             self._position = position
 
         new_class = info.product_class is not None and info.product_class != self.product_class

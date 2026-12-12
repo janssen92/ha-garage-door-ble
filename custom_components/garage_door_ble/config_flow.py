@@ -26,10 +26,17 @@ from homeassistant.components.bluetooth import (
     async_register_callback,
     async_scanner_count,
 )
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlowWithReload
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import callback
-from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
+from homeassistant.helpers.selector import (
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 
 from .const import (
     CONF_PRODUCT_CLASS,
@@ -38,9 +45,12 @@ from .const import (
     CONF_QR_PREFIX,
     CONF_ROOT_ID,
     CONF_ROOT_KEY,
+    CONF_SCAN_INTERVAL,
     CONF_SERIAL_NO,
+    DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     MANUFACTURER_ID,
+    MAX_SCAN_INTERVAL,
     STATUS_PACKET_TTL,
 )
 from .controller import async_register
@@ -178,6 +188,11 @@ def pairing_error(exc: DriveError | ValueError) -> str:
 
 class DriveConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> DriveOptionsFlow:
+        return DriveOptionsFlow()
 
     def __init__(self) -> None:
         self._address: str | None = None
@@ -375,3 +390,26 @@ class DriveConfigFlow(ConfigFlow, domain=DOMAIN):
         if self._info is not None and self._info.product_name:
             return f"{self._info.product_name} {self._address}"
         return f"Garage door {self._address}"
+
+
+class DriveOptionsFlow(OptionsFlowWithReload):
+    """How often to ask for the position (active scan); explained in strings.json."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(data={CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL])})
+        current = self.config_entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+        schema = probatio.Schema(
+            {
+                probatio.Required(CONF_SCAN_INTERVAL, default=current): NumberSelector(
+                    NumberSelectorConfig(
+                        min=0,
+                        max=MAX_SCAN_INTERVAL,
+                        step=1,
+                        unit_of_measurement="min",
+                        mode=NumberSelectorMode.BOX,
+                    )
+                )
+            }
+        )
+        return self.async_show_form(step_id="init", data_schema=schema)

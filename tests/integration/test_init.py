@@ -123,6 +123,25 @@ async def test_moving_from_status_flag_then_position(
     assert hass.states.get(COVER).state == "open"
 
 
+async def test_positions_after_an_idle_status_mean_moving(hass: HomeAssistant, entry_with_key: MockConfigEntry) -> None:
+    """The status packet with the moving flag can get lost; a fresh "idle" must
+    not hide a run that the positions show - a second "close" would stop it."""
+    await _setup(hass, entry_with_key)
+    inject(hass, short_packet(position=100))
+    inject(hass, long_packet(position=100))
+    inject(hass, long_packet(position=95))  # one change: may be the last packet of a run
+    await hass.async_block_till_done()
+    assert hass.states.get(MOVING).state == "off"
+    inject(hass, long_packet(position=90))
+    await hass.async_block_till_done()
+    assert hass.states.get(MOVING).state == "on"
+    assert hass.states.get(COVER).state == "closing"
+
+    inject(hass, short_packet(position=90))  # a new status packet counts again
+    await hass.async_block_till_done()
+    assert hass.states.get(MOVING).state == "off"
+
+
 async def test_unload(hass: HomeAssistant, entry_with_key: MockConfigEntry) -> None:
     await _setup(hass, entry_with_key)
     assert await hass.config_entries.async_unload(entry_with_key.entry_id)

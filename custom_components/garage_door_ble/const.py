@@ -30,6 +30,18 @@ POSITION_SETTLE_TIME: Final = 10.0
 # is known, ACTIVE_SCAN_DELAY seconds later so the scanners can connect first.
 ACTIVE_SCAN_DURATION: Final = 10.0
 ACTIVE_SCAN_DELAY: Final = 60.0
+# A run (status packet "moving", or a command sent) is followed by active scans
+# of RUN_SCAN_DURATION seconds (Home Assistant's maximum), as long as the drive
+# reports moving but at most RUN_SCAN_ROUNDS of them - a run takes ~20 s.
+RUN_SCAN_DURATION: Final = 35.0
+RUN_SCAN_ROUNDS: Final = 3
+# And one short active scan for all drives together every few minutes, so the
+# position stays current even if a run was missed. Minutes, an option per drive
+# (0: off); one scan covers all drives, so the shortest interval set applies.
+CONF_SCAN_INTERVAL: Final = "scan_interval"
+DEFAULT_SCAN_INTERVAL: Final = 5
+MAX_SCAN_INTERVAL: Final = 720  # Home Assistant scans actively every 12 h anyway
+PERIODIC_SCAN_DURATION: Final = 5.0
 
 # Channel numbers, verified live on a SupraMatic 4 (docs/drive.md).
 # Channel 6 is rejected by that drive (it drops the link) and not used.
@@ -47,9 +59,17 @@ STOP_CONFIRM_TIMEOUT: Final = 10.0
 # Right before the impulse goes out, the door must still run: its position
 # changed within this many seconds ...
 STOP_FRESH_POSITION: Final = 3.0
-# ... and is not this close (in %) to the end it runs towards - an impulse that
-# arrives after the door has reached it would start the door again.
+# ... and is not expected this close (in %) to the end it runs towards when the
+# impulse arrives - an impulse on a door that has reached it starts it again.
 STOP_END_MARGIN: Final = 5.0
+# Where the door is when the impulse arrives is extrapolated from its last seen
+# position: over the age of that position plus STOP_LATENCY seconds, with the
+# observed speed but at least STOP_MIN_SPEED %/s. Advertisements of a run were
+# seen 15 % apart (docs/drive.md), so the door can be well past the last one.
+STOP_LATENCY: Final = 1.0
+STOP_MIN_SPEED: Final = 15.0
+# The speed is only taken from position changes at least this many seconds apart.
+SPEED_MIN_INTERVAL: Final = 0.25
 # After a stop has been sent, further stops are ignored this long: a late
 # advertisement of the last position must not count as the door running on.
 STOP_LOCKOUT: Final = 5.0
