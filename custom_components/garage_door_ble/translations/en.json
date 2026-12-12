@@ -3,13 +3,30 @@
     "flow_title": "{name}",
     "step": {
       "user": {
-        "description": "Choose the drive to set up.",
+        "description": "Found {count} drive(s) with BlueSecur that are not set up yet.\n\nThe easiest way to tell which one is your door: choose **Identify by moving the door**, then open or close that door with its remote control or wall button. Home Assistant picks the drive that reports the movement.\n\nAfterwards you choose: pair it to control the door (needs the QR code on the drive's nameplate), or only show its state.",
+        "menu_options": {
+          "identify": "Identify by moving the door",
+          "pick": "Choose from the list (by Bluetooth address)"
+        }
+      },
+      "none_found": {
+        "description": "No drive with BlueSecur that is not set up yet is in range.\n\n- The drive must be powered and within reach of a Bluetooth adapter or proxy of Home Assistant. A garage is often too far away: an ESPHome Bluetooth proxy nearby helps.\n- Bluetooth must be on at the drive (the Bluetooth symbol lights up).\n- Drives already set up are not listed.\n\nSubmit to search again."
+      },
+      "not_identified": {
+        "description": "No drive reported a movement within {minutes} minutes. Maybe its Bluetooth signal does not reach Home Assistant often enough. Try again, or choose from the list.",
+        "menu_options": {
+          "identify": "Try again: move the door",
+          "pick": "Choose from the list (by Bluetooth address)"
+        }
+      },
+      "pick": {
+        "description": "Choose the drive by its Bluetooth address. The address is not printed on the drive; the signal strength (dBm, closer to 0 = nearer) gives a hint.",
         "data": {
           "address": "Drive"
         }
       },
       "choose": {
-        "description": "{name} ({address}): pair it to control the door, or only show its state.",
+        "description": "{name} ({address})\n\n- **Pair**: control the door from Home Assistant, plus everything below. Needs the text of the QR code on the drive's nameplate and the drive in pairing mode.\n- **Sensors only**: position, movement, warnings and the \"door open\" alarm, read from what the drive broadcasts. No control; pair later via Reconfigure.",
         "menu_options": {
           "pair": "Pair (control the door)",
           "sensors_only": "Sensors only (pair later via reconfigure)"
@@ -23,9 +40,12 @@
         }
       }
     },
+    "progress": {
+      "identify": "Now open or close the door you want to set up, with its remote control or wall button. Move only this one door. Waiting up to {minutes} minutes for a drive to report the movement.\n\nDrives already set up are ignored."
+    },
     "abort": {
+      "no_bluetooth": "Home Assistant has no Bluetooth adapter or proxy. Set up Bluetooth first, e.g. an ESPHome Bluetooth proxy near the garage.",
       "already_configured": "Drive is already set up",
-      "no_devices_found": "No devices found on the network",
       "paired": "Paired - the door can now be controlled."
     },
     "error": {

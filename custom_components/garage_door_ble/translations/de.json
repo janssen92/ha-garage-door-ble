@@ -3,13 +3,30 @@
     "flow_title": "{name}",
     "step": {
       "user": {
-        "description": "Wähle den Antrieb, der eingerichtet werden soll.",
+        "description": "{count} Antrieb(e) mit BlueSecur gefunden, die noch nicht eingerichtet sind.\n\nAm einfachsten erkennst du dein Tor so: **Tor durch Fahren erkennen** wählen, dann das Tor mit dem Handsender oder Taster öffnen oder schließen. Home Assistant nimmt den Antrieb, der die Bewegung meldet.\n\nDanach wählst du: koppeln, um das Tor zu steuern (braucht den QR-Code vom Typenschild des Antriebs), oder nur den Zustand anzeigen.",
+        "menu_options": {
+          "identify": "Tor durch Fahren erkennen",
+          "pick": "Aus der Liste wählen (nach Bluetooth-Adresse)"
+        }
+      },
+      "none_found": {
+        "description": "Kein Antrieb mit BlueSecur in Reichweite, der noch nicht eingerichtet ist.\n\n- Der Antrieb muss Strom haben und in Reichweite eines Bluetooth-Adapters oder -Proxys von Home Assistant sein. Eine Garage ist oft zu weit weg: Ein ESPHome-Bluetooth-Proxy in der Nähe hilft.\n- Bluetooth muss am Antrieb an sein (das Bluetooth-Symbol leuchtet).\n- Schon eingerichtete Antriebe erscheinen nicht.\n\nAbsenden sucht erneut."
+      },
+      "not_identified": {
+        "description": "Innerhalb von {minutes} Minuten hat kein Antrieb eine Bewegung gemeldet. Vielleicht kommt sein Bluetooth-Signal zu selten bei Home Assistant an. Versuch es noch einmal oder wähle aus der Liste.",
+        "menu_options": {
+          "identify": "Noch einmal: Tor fahren",
+          "pick": "Aus der Liste wählen (nach Bluetooth-Adresse)"
+        }
+      },
+      "pick": {
+        "description": "Wähle den Antrieb nach seiner Bluetooth-Adresse. Sie steht nicht auf dem Antrieb; die Signalstärke (dBm, näher an 0 = näher dran) gibt einen Hinweis.",
         "data": {
           "address": "Antrieb"
         }
       },
       "choose": {
-        "description": "{name} ({address}): koppeln, um das Tor zu steuern, oder nur den Zustand anzeigen.",
+        "description": "{name} ({address})\n\n- **Koppeln**: das Tor aus Home Assistant steuern, dazu alles Folgende. Braucht den Text des QR-Codes vom Typenschild und den Antrieb im Kopplungsmodus.\n- **Nur Sensoren**: Position, Bewegung, Warnungen und den Alarm „Tor offen“, gelesen aus dem, was der Antrieb funkt. Keine Steuerung; koppeln geht später per Neukonfiguration.",
         "menu_options": {
           "pair": "Koppeln (Tor steuern)",
           "sensors_only": "Nur Sensoren (später per Neukonfiguration koppeln)"
@@ -23,9 +40,12 @@
         }
       }
     },
+    "progress": {
+      "identify": "Öffne oder schließe jetzt das Tor, das du einrichten willst, mit dem Handsender oder Taster. Fahre nur dieses eine Tor. Home Assistant wartet bis zu {minutes} Minuten darauf, dass ein Antrieb die Bewegung meldet.\n\nSchon eingerichtete Antriebe zählen nicht."
+    },
     "abort": {
+      "no_bluetooth": "Home Assistant hat keinen Bluetooth-Adapter oder -Proxy. Richte zuerst Bluetooth ein, z. B. einen ESPHome-Bluetooth-Proxy in der Nähe der Garage.",
       "already_configured": "Tor ist bereits eingerichtet",
-      "no_devices_found": "Kein Tor in Reichweite gefunden",
       "paired": "Gekoppelt – das Tor lässt sich jetzt steuern."
     },
     "error": {

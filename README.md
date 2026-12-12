@@ -37,7 +37,9 @@ Notifications come from a blueprint: [`tor_offen.yaml`](blueprints/automation/ga
 
 1. HACS → ⋮ → *Custom repositories* → `https://github.com/janssen92/ha-garage-door-ble`, type *Integration*.
 2. Install *Garage Door BLE*, restart Home Assistant.
-3. The drives show up under *Settings → Devices & services → Discovered*.
+3. The drives show up under *Settings → Devices & services → Discovered*. Or add the integration by hand: it
+   checks for Bluetooth and drives in range, then you move the door with its remote control and Home Assistant
+   picks the drive that reports the movement.
 
 ## Pairing
 

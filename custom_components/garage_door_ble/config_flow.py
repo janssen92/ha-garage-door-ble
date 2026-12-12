@@ -1,6 +1,7 @@
 """Config flow for Garage Door BLE.
 
-A drive is found by its advertisement (discovery or a pick list). Then either
+A drive is found by its advertisement: discovery, or - added by hand - by
+moving the door while the flow listens (a pick list as fallback). Then either
 pair it - the QR text from the drive's nameplate, registration over Home
 Assistant's Bluetooth, the Tor-Schlüssel goes into the entry - or set it up as a
 sensors-only entry (state from the advertisement), which can be paired later via
@@ -9,18 +10,25 @@ reconfigure.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import Any
 
 import probatio
 from homeassistant.components.bluetooth import (
+    BluetoothCallbackMatcher,
+    BluetoothChange,
+    BluetoothScanningMode,
     BluetoothServiceInfoBleak,
     async_discovered_service_info,
     async_last_service_info,
+    async_register_callback,
+    async_scanner_count,
 )
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_ADDRESS
+from homeassistant.core import callback
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 
 from .const import (
@@ -55,6 +63,9 @@ from .drive_lib.protocol import QrText
 _LOGGER = logging.getLogger(__name__)
 
 CONF_QR_TEXT = "qr_text"
+# How long the flow waits for the user to move the door.
+IDENTIFY_TIMEOUT = 120.0
+_IDENTIFY_PLACEHOLDERS = {"minutes": str(round(IDENTIFY_TIMEOUT / 60))}
 QR_SCHEMA = probatio.Schema(
     # A password field: the QR text is no secret, but it has no business on screenshots either.
     {probatio.Required(CONF_QR_TEXT): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))}
@@ -104,12 +115,42 @@ class _Advertisement:
         payloads = [payload for payload, _seen in self._packets.values()]
         self.info = AdvertisementInfo.from_scan(service_info.address, service_info.rssi, payloads)
 
+    def status_seen_since(self, since: float) -> bool:
+        short = self._packets.get(False)
+        return short is not None and short[1] >= since
+
     def pairing_window_open(self, now: float) -> bool | None:
         """None if unknown - then only the drive itself can tell."""
         short = self._packets.get(False)
         if short is None or now - short[1] >= STATUS_PACKET_TTL or self.info is None:
             return None
         return self.info.admins_can_be_teached
+
+
+class _MovementWatch:
+    """Which drive moves? Home Assistant replays the last advertisement to a new
+    listener and passes on only changed ones, so older packets are the baseline.
+
+    A drive moves if a status packet seen after the start says so (an older one
+    may be from the last trip), or if its long packet changes - it carries the
+    position. During a trip a proxy may catch only long packets, and a lone long
+    packet does not tell the product class needed to read the position, so the
+    whole packet is compared."""
+
+    def __init__(self, since: float) -> None:
+        self._since = since
+        self.advertisements: dict[str, _Advertisement] = {}
+        self._first_long_packet: dict[str, bytes] = {}
+
+    def moved(self, service_info: BluetoothServiceInfoBleak) -> bool:
+        address = service_info.address
+        advertisement = self.advertisements.setdefault(address, _Advertisement())
+        advertisement.add(service_info)
+        payload = service_info.manufacturer_data[MANUFACTURER_ID]  # the callback matcher asks for it
+        if len(payload) >= LONG_PACKET_MIN_LEN:
+            return self._first_long_packet.setdefault(address, payload) != payload
+        info = advertisement.info
+        return info is not None and bool(info.in_action) and advertisement.status_seen_since(self._since)
 
 
 def pairing_error(exc: DriveError | ValueError) -> str:
@@ -142,6 +183,7 @@ class DriveConfigFlow(ConfigFlow, domain=DOMAIN):
         self._address: str | None = None
         self._advertisement = _Advertisement()
         self._discovered: dict[str, BluetoothServiceInfoBleak] = {}
+        self._identify_task: asyncio.Task[tuple[str, _Advertisement] | None] | None = None
 
     # --- finding the drive -------------------------------------------------
 
@@ -158,6 +200,92 @@ class DriveConfigFlow(ConfigFlow, domain=DOMAIN):
         return await self.async_step_choose()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Added by hand: is there Bluetooth, and a drive in range?"""
+        try:
+            scanners = async_scanner_count(self.hass, connectable=False)
+        except RuntimeError:  # the Bluetooth integration is not set up
+            scanners = 0
+        if scanners == 0:
+            return self.async_abort(reason="no_bluetooth")
+        self._discovered = self._unconfigured_drives()
+        if not self._discovered:
+            return self.async_show_form(step_id="none_found", data_schema=probatio.Schema({}))
+        return self.async_show_menu(
+            step_id="user",
+            menu_options=["identify", "pick"],
+            description_placeholders={"count": str(len(self._discovered))},
+        )
+
+    def _unconfigured_drives(self) -> dict[str, BluetoothServiceInfoBleak]:
+        configured = self._async_current_ids(include_ignore=False)
+        return {
+            service_info.address: service_info
+            for service_info in async_discovered_service_info(self.hass, connectable=False)
+            if MANUFACTURER_ID in service_info.manufacturer_data and service_info.address not in configured
+        }
+
+    async def async_step_none_found(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Search again."""
+        return await self.async_step_user()
+
+    async def async_step_identify(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The user moves the door; the drive that reports it is theirs."""
+        if self._identify_task is None:
+            # In the background: it waits for the user, not for Home Assistant.
+            self._identify_task = self.hass.async_create_background_task(
+                self._async_wait_for_movement(), "garage_door_ble identify"
+            )
+        if not self._identify_task.done():
+            return self.async_show_progress(
+                step_id="identify",
+                progress_action="identify",
+                progress_task=self._identify_task,
+                description_placeholders=_IDENTIFY_PLACEHOLDERS,
+            )
+        found = self._identify_task.result()
+        self._identify_task = None
+        if found is None:
+            return self.async_show_progress_done(next_step_id="not_identified")
+        self._address, self._advertisement = found
+        await self.async_set_unique_id(self._address, raise_on_progress=False)
+        self._abort_if_unique_id_configured()  # set up elsewhere in the very last moment
+        return self.async_show_progress_done(next_step_id="choose")
+
+    async def _async_wait_for_movement(self) -> tuple[str, _Advertisement] | None:
+        watch = _MovementWatch(since=time.monotonic())
+        found: asyncio.Future[str] = self.hass.loop.create_future()
+
+        @callback
+        def _seen(service_info: BluetoothServiceInfoBleak, _change: BluetoothChange) -> None:
+            # Asked each time: a drive may get set up elsewhere meanwhile (its Discovered card).
+            configured = self._async_current_ids(include_ignore=False)
+            if not found.done() and service_info.address not in configured and watch.moved(service_info):
+                found.set_result(service_info.address)
+
+        cancel = async_register_callback(
+            self.hass,
+            _seen,
+            BluetoothCallbackMatcher(manufacturer_id=MANUFACTURER_ID, connectable=False),
+            BluetoothScanningMode.PASSIVE,
+        )
+        try:
+            async with asyncio.timeout(IDENTIFY_TIMEOUT):
+                address = await found
+        except TimeoutError:
+            return None
+        finally:
+            cancel()
+        return address, watch.advertisements[address]
+
+    async def async_step_not_identified(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self.async_show_menu(
+            step_id="not_identified",
+            menu_options=["identify", "pick"],
+            description_placeholders=_IDENTIFY_PLACEHOLDERS,
+        )
+
+    async def async_step_pick(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The fallback: the list of drives in range."""
         if user_input is not None:
             address = user_input[CONF_ADDRESS]
             await self.async_set_unique_id(address, raise_on_progress=False)
@@ -165,17 +293,12 @@ class DriveConfigFlow(ConfigFlow, domain=DOMAIN):
             self._address = address
             self._advertisement.add(self._discovered[address])
             return await self.async_step_choose()
-
-        configured = self._async_current_ids(include_ignore=False)
-        for service_info in async_discovered_service_info(self.hass, connectable=False):
-            if MANUFACTURER_ID in service_info.manufacturer_data and service_info.address not in configured:
-                self._discovered[service_info.address] = service_info
+        self._discovered = self._unconfigured_drives()  # minutes may have passed since the user step
         if not self._discovered:
-            return self.async_abort(reason="no_devices_found")
-
-        choices = {address: f"{info.name} ({address})" for address, info in self._discovered.items()}
+            return await self.async_step_user()
+        choices = {address: f"{address} · {info.rssi} dBm" for address, info in self._discovered.items()}
         return self.async_show_form(
-            step_id="user",
+            step_id="pick",
             data_schema=probatio.Schema({probatio.Required(CONF_ADDRESS): probatio.In(choices)}),
         )
 

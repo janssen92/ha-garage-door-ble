@@ -37,7 +37,9 @@ Benachrichtigungen kommen aus einem Blueprint: [`tor_offen.yaml`](blueprints/aut
 
 1. HACS → ⋮ → *Benutzerdefinierte Repositories* → `https://github.com/janssen92/ha-garage-door-ble`, Typ *Integration*.
 2. *Garage Door BLE* installieren, Home Assistant neu starten.
-3. Die Antriebe erscheinen unter *Einstellungen → Geräte & Dienste → Entdeckt*.
+3. Die Antriebe erscheinen unter *Einstellungen → Geräte & Dienste → Entdeckt*. Oder die Integration von Hand
+   hinzufügen: Sie prüft Bluetooth und Antriebe in Reichweite, dann fährst du das Tor mit dem Handsender, und Home
+   Assistant nimmt den Antrieb, der die Bewegung meldet.
 
 ## Koppeln
 
