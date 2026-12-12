@@ -1,0 +1,101 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "maintenance_required": {
+        "default": "mdi:wrench-check",
+        "state": {
+          "on": "mdi:wrench-clock"
+        }
+      },
+      "protection_active": {
+        "default": "mdi:shield-off-outline",
+        "state": {
+          "on": "mdi:shield-check-outline"
+        }
+      },
+      "vacation_mode": {
+        "default": "mdi:bag-suitcase-off-outline",
+        "state": {
+          "on": "mdi:bag-suitcase"
+        }
+      },
+      "emergency_mode": {
+        "default": "mdi:car-brake-alert"
+      },
+      "warning_time": {
+        "default": "mdi:timer-alert-outline"
+      }
+    },
+    "button": {
+      "ventilation": {
+        "default": "mdi:weather-windy"
+      },
+      "acknowledge_alarm": {
+        "default": "mdi:bell-check-outline"
+      },
+      "query_position": {
+        "default": "mdi:radar"
+      }
+    },
+    "event": {
+      "open_alarm": {
+        "default": "mdi:garage-alert-variant",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "ventilating": "mdi:weather-windy",
+              "warning": "mdi:garage-alert-variant",
+              "alarm": "mdi:alarm-light",
+              "repeat": "mdi:alarm-light",
+              "acknowledged": "mdi:bell-check-outline",
+              "cleared": "mdi:garage-variant"
+            }
+          }
+        }
+      }
+    },
+    "number": {
+      "warning_after": {
+        "default": "mdi:timer-alert-outline"
+      },
+      "alarm_after": {
+        "default": "mdi:alarm-light-outline"
+      },
+      "repeat": {
+        "default": "mdi:repeat"
+      },
+      "ventilation_max": {
+        "default": "mdi:weather-windy"
+      }
+    },
+    "sensor": {
+      "position": {
+        "default": "mdi:arrow-expand-vertical"
+      },
+      "cycles": {
+        "default": "mdi:counter"
+      },
+      "last_event": {
+        "default": "mdi:history"
+      },
+      "open_level": {
+        "default": "mdi:garage-variant",
+        "state": {
+          "closed": "mdi:garage-variant",
+          "ventilating": "mdi:weather-windy",
+          "open": "mdi:garage-open-variant",
+          "warning": "mdi:garage-alert-variant",
+          "alarm": "mdi:alarm-light"
+        }
+      }
+    },
+    "switch": {
+      "ventilation_hint": {
+        "default": "mdi:bell-off-outline",
+        "state": {
+          "on": "mdi:bell-ring-outline"
+        }
+      }
+    }
+  }
+}
