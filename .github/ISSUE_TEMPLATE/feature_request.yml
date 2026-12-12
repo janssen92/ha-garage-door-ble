@@ -1,0 +1,19 @@
+name: Feature request
+description: Suggest an idea or support for another drive.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: Describe the use case, not only the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+  - type: input
+    id: drive
+    attributes:
+      label: Drive model (if relevant)

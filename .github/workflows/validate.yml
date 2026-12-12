@@ -8,21 +8,18 @@ on:
     - cron: "0 3 * * *"  # catches upstream changes (HACS rules, hassfest) without a push
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   hacs:
     name: HACS
     runs-on: ubuntu-latest
     steps:
-      # Die HACS-Action prüft nur öffentliche Repos und scheitert sonst immer.
-      # Per API statt github.event.repository, das bei `schedule` fehlen kann.
-      - name: Sichtbarkeit des Repos
-        id: repo
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: echo "private=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v7
-      - uses: hacs/action@22.5.0
-        if: steps.repo.outputs.private == 'false'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hacs/action@d556e736723344f83838d08488c983a15381059a  # 22.5.0
         with:
           category: integration
 
@@ -30,5 +27,7 @@ jobs:
     name: hassfest
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: home-assistant/actions/hassfest@master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235  # master
