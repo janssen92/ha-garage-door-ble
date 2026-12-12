@@ -15,6 +15,7 @@ import logging
 import re
 import time
 from collections.abc import Callable
+from datetime import datetime
 from enum import StrEnum
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
@@ -354,7 +355,7 @@ class Door:
             _LOGGER.debug("%s: reading the afterglow failed, next run tries again: %s", self._controller.address, exc)
 
     @callback
-    def _async_light_off(self, _now) -> None:
+    def _async_light_off(self, _now: datetime) -> None:
         self._cancel_light_off = None
         self.light_on = False
         self._notify()
