@@ -1,8 +1,12 @@
 {
-  "name": "Hörmann BlueSecur",
+  "name": "Garage Door BLE",
   "homeassistant": "2026.10.0",
   "zip_release": true,
-  "filename": "hoermann_ble.zip",
+  "filename": "garage_door_ble.zip",
   "hide_default_branch": true,
-  "country": ["DE", "AT", "CH"]
+  "country": [
+    "DE",
+    "AT",
+    "CH"
+  ]
 }

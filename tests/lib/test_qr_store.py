@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from custom_components.hoermann_ble.hoermann_lib.protocol import QrFormatError
-from custom_components.hoermann_ble.hoermann_lib.qr_store import (
+from custom_components.garage_door_ble.drive_lib.protocol import QrFormatError
+from custom_components.garage_door_ble.drive_lib.qr_store import (
     default_qr_store_path,
     known_qr_serial_map,
     load_known_qrs,

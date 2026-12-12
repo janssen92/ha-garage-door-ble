@@ -18,17 +18,17 @@ from lib.qr_texts import SERIAL_V2, SERIAL_V3
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from sim_drive import SimDrive
 
-from custom_components.hoermann_ble.config_flow import CONF_QR_TEXT
-from custom_components.hoermann_ble.const import (
+from custom_components.garage_door_ble.config_flow import CONF_QR_TEXT
+from custom_components.garage_door_ble.const import (
     CONF_QR_PREFIX,
     CONF_ROOT_ID,
     CONF_ROOT_KEY,
     DOMAIN,
     STATUS_PACKET_TTL,
 )
-from custom_components.hoermann_ble.hoermann_lib import ChallengeMissing
-from custom_components.hoermann_ble.hoermann_lib import client as client_module
-from custom_components.hoermann_ble.hoermann_lib.protocol import QrText
+from custom_components.garage_door_ble.drive_lib import ChallengeMissing
+from custom_components.garage_door_ble.drive_lib import client as client_module
+from custom_components.garage_door_ble.drive_lib.protocol import QrText
 
 from .conftest import ADDRESS, full_payload, long_packet, service_info, short_packet
 
@@ -51,7 +51,7 @@ def last_seen(hass: HomeAssistant) -> Iterator[None]:
     """Home Assistant's Bluetooth: only the latest advertisement per address."""
     seen: dict[str, BluetoothServiceInfoBleak] = hass.data.setdefault(LAST_SEEN, {})
     with patch(
-        "custom_components.hoermann_ble.config_flow.async_last_service_info",
+        "custom_components.garage_door_ble.config_flow.async_last_service_info",
         side_effect=lambda _hass, address, connectable=True: seen.get(address),
     ):
         yield
@@ -59,7 +59,7 @@ def last_seen(hass: HomeAssistant) -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def no_entry_setup():
-    with patch("custom_components.hoermann_ble.async_setup_entry", return_value=True) as mock:
+    with patch("custom_components.garage_door_ble.async_setup_entry", return_value=True) as mock:
         yield mock
 
 
@@ -69,11 +69,11 @@ def drive() -> Iterator[SimDrive]:
     sim = SimDrive()
     with (
         patch(
-            "custom_components.hoermann_ble.controller.bluetooth.async_ble_device_from_address",
+            "custom_components.garage_door_ble.controller.bluetooth.async_ble_device_from_address",
             return_value=MagicMock(),
         ),
         patch(
-            "custom_components.hoermann_ble.controller.establish_connection",
+            "custom_components.garage_door_ble.controller.establish_connection",
             side_effect=lambda *a, **k: sim.bleak_client(),
         ),
     ):
@@ -128,7 +128,7 @@ async def test_discovery_already_configured(hass: HomeAssistant, entry_with_key:
 
 async def test_user_step_lists_discovered(hass: HomeAssistant) -> None:
     with patch(
-        "custom_components.hoermann_ble.config_flow.async_discovered_service_info",
+        "custom_components.garage_door_ble.config_flow.async_discovered_service_info",
         return_value=[service_info(full_payload()[:6])],
     ):
         result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
@@ -141,7 +141,7 @@ async def test_user_step_lists_discovered(hass: HomeAssistant) -> None:
 
 
 async def test_user_step_no_devices(hass: HomeAssistant) -> None:
-    with patch("custom_components.hoermann_ble.config_flow.async_discovered_service_info", return_value=[]):
+    with patch("custom_components.garage_door_ble.config_flow.async_discovered_service_info", return_value=[]):
         result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "no_devices_found"
@@ -220,7 +220,9 @@ async def test_link_drops_during_pairing(hass: HomeAssistant, drive: SimDrive) -
 
 async def test_drive_out_of_reach(hass: HomeAssistant) -> None:
     flow_id = await _to_pairing(hass)
-    with patch("custom_components.hoermann_ble.controller.bluetooth.async_ble_device_from_address", return_value=None):
+    with patch(
+        "custom_components.garage_door_ble.controller.bluetooth.async_ble_device_from_address", return_value=None
+    ):
         result = await _enter(hass, flow_id, SimDrive().qr_text())
     assert result["errors"] == {"base": "cannot_connect"}
 
@@ -255,7 +257,7 @@ async def test_reconfigure_pairs_a_sensors_only_entry(
 
 async def test_unexpected_drive_error(hass: HomeAssistant, drive: SimDrive) -> None:
     flow_id = await _to_pairing(hass)
-    with patch("custom_components.hoermann_ble.config_flow.async_register", side_effect=ChallengeMissing):
+    with patch("custom_components.garage_door_ble.config_flow.async_register", side_effect=ChallengeMissing):
         result = await _enter(hass, flow_id, drive.qr_text())
     assert result["errors"] == {"base": "unknown"}
 
@@ -286,7 +288,7 @@ async def test_old_status_packet_does_not_block_pairing(hass: HomeAssistant, dri
     assert result["errors"] == {"base": "pairing_window_closed"}  # the closed window was seen
     await _advertise(hass, OPEN_WINDOW[:1])
     later = time.monotonic() + STATUS_PACKET_TTL
-    with patch("custom_components.hoermann_ble.config_flow.time.monotonic", return_value=later):
+    with patch("custom_components.garage_door_ble.config_flow.time.monotonic", return_value=later):
         result = await _enter(hass, flow_id, drive.qr_text())
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
@@ -304,7 +306,7 @@ async def test_qr_text_with_a_broken_key(hass: HomeAssistant, drive: SimDrive) -
 
 async def test_unexpected_error_keeps_the_form(hass: HomeAssistant, drive: SimDrive) -> None:
     flow_id = await _to_pairing(hass)
-    with patch("custom_components.hoermann_ble.config_flow.async_register", side_effect=RuntimeError("boom")):
+    with patch("custom_components.garage_door_ble.config_flow.async_register", side_effect=RuntimeError("boom")):
         result = await _enter(hass, flow_id, drive.qr_text())
     assert result["errors"] == {"base": "unknown"}
 

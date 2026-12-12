@@ -10,7 +10,7 @@ from homeassistant.components.bluetooth.api import _get_manager
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.hoermann_ble.const import (
+from custom_components.garage_door_ble.const import (
     CONF_PRODUCT_CLASS,
     CONF_PRODUCT_ID,
     CONF_PRODUCT_NAME,

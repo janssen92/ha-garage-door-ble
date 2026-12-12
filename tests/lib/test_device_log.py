@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-import custom_components.hoermann_ble.hoermann_lib.device_log as dl
+import custom_components.garage_door_ble.drive_lib.device_log as dl
 
 
 def test_log_timestamp_to_datetime_epoch():

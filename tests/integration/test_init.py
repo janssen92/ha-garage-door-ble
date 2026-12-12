@@ -9,7 +9,7 @@ from homeassistant.helpers import device_registry as dr
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 from pytest_homeassistant_custom_component.components.diagnostics import get_diagnostics_for_config_entry
 
-from custom_components.hoermann_ble.const import (
+from custom_components.garage_door_ble.const import (
     CONF_PRODUCT_CLASS,
     CONF_PRODUCT_NAME,
     CONF_ROOT_KEY,

@@ -1,12 +1,12 @@
-"""HoermannClient against the simulated drive: registration and channels end to end."""
+"""DriveClient against the simulated drive: registration and channels end to end."""
 
 import pytest
 from sim_drive import REJECT_REASON, SimDrive
 
-import custom_components.hoermann_ble.hoermann_lib.client as client_module
-from custom_components.hoermann_ble.hoermann_lib import protocol as p
-from custom_components.hoermann_ble.hoermann_lib.client import HoermannClient
-from custom_components.hoermann_ble.hoermann_lib.errors import (
+import custom_components.garage_door_ble.drive_lib.client as client_module
+from custom_components.garage_door_ble.drive_lib import protocol as p
+from custom_components.garage_door_ble.drive_lib.client import DriveClient
+from custom_components.garage_door_ble.drive_lib.errors import (
     DriveDisconnected,
     NoAcknowledgement,
     RegistrationRejected,
@@ -18,13 +18,13 @@ ADDRESS = "AA:BB:CC:DD:EE:FF"
 
 
 async def _register(drive: SimDrive, qr_text: str, **kwargs):
-    async with HoermannClient(drive.transport()) as client:
+    async with DriveClient(drive.transport()) as client:
         await client.wait_for_any_notification(timeout=1.0)
         return await client.register(qr_text, ADDRESS, **kwargs)
 
 
-async def _send(drive: SimDrive, creds, channel: int) -> HoermannClient:
-    async with HoermannClient(drive.transport()) as client:
+async def _send(drive: SimDrive, creds, channel: int) -> DriveClient:
+    async with DriveClient(drive.transport()) as client:
         await client.wait_for_any_notification(timeout=1.0)
         await client.open_channel(creds, channel)
         await client.wait_for_any_notification(timeout=1.0)
@@ -68,7 +68,7 @@ async def test_old_key_after_bluetooth_reset_is_refused():
     creds = drive.paired(ADDRESS)
     drive.forget()
 
-    async with HoermannClient(drive.transport()) as client:
+    async with DriveClient(drive.transport()) as client:
         await client.wait_for_any_notification(timeout=1.0)
         await client.open_channel(creds, 1)
         assert await client.wait_for_disconnect(timeout=1.0)
@@ -80,7 +80,7 @@ async def test_signature_over_a_stale_challenge_is_refused():
     drive = SimDrive()
     creds = drive.paired(ADDRESS)
     transport = drive.transport()
-    async with HoermannClient(transport) as client:
+    async with DriveClient(transport) as client:
         await client.wait_for_any_notification(timeout=1.0)
         stale = client._challenge()
         await client.open_channel(creds, 1)
@@ -94,7 +94,7 @@ async def test_signature_over_a_stale_challenge_is_refused():
 async def test_channel_6_makes_the_drive_hang_up():
     drive = SimDrive()
     creds = drive.paired(ADDRESS)
-    async with HoermannClient(drive.transport()) as client:
+    async with DriveClient(drive.transport()) as client:
         await client.wait_for_any_notification(timeout=1.0)
         await client.open_channel(creds, 6)
         assert await client.wait_for_disconnect(timeout=1.0)

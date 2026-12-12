@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from custom_components.hoermann_ble.hoermann_lib.credentials import (
+from custom_components.garage_door_ble.drive_lib.credentials import (
     Credentials,
     default_credentials_path,
     ensure_storable,

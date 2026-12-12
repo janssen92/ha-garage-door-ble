@@ -1,4 +1,4 @@
-import custom_components.hoermann_ble.hoermann_lib.menu_settings as ms
+import custom_components.garage_door_ble.drive_lib.menu_settings as ms
 
 
 def test_drive_menu_tables_not_empty():

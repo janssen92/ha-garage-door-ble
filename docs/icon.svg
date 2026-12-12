@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Garage: Giebel und Wände -->
+  <path d="M40 214 L256 64 L472 214 L472 472 L40 472 Z" fill="#37474F" stroke="#37474F" stroke-width="16" stroke-linejoin="round"/>
+  <!-- Toröffnung -->
+  <rect x="112" y="248" width="288" height="224" fill="#263238"/>
+  <!-- Sektionaltor: vier Paneele -->
+  <g fill="#29B6F6">
+    <rect x="124" y="258" width="264" height="46" rx="6"/>
+    <rect x="124" y="312" width="264" height="46" rx="6"/>
+    <rect x="124" y="366" width="264" height="46" rx="6"/>
+    <rect x="124" y="420" width="264" height="46" rx="6"/>
+  </g>
+  <!-- Funkwellen im Giebel -->
+  <g fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round">
+    <circle cx="256" cy="206" r="11" fill="#FFFFFF" stroke="none"/>
+    <path d="M226 180 A40 40 0 0 1 286 180"/>
+    <path d="M204 156 A70 70 0 0 1 308 156"/>
+  </g>
+</svg>

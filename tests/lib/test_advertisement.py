@@ -1,5 +1,5 @@
-import custom_components.hoermann_ble.hoermann_lib.advertisement as adv
-from custom_components.hoermann_ble.hoermann_lib.advertisement import AdvertisementInfo, combine_manufacturer_payloads
+import custom_components.garage_door_ble.drive_lib.advertisement as adv
+from custom_components.garage_door_ble.drive_lib.advertisement import AdvertisementInfo, combine_manufacturer_payloads
 
 
 def test_bit_lsb_is_position_1():

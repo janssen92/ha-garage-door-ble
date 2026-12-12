@@ -1,7 +1,7 @@
 [project]
-name = "hoermann-ha-integration"
+name = "ha-garage-door-ble"
 version = "0.0.0"
-description = "Home Assistant integration for Hoermann BlueSecur garage door drives (dev environment only, not published)"
+description = "Home Assistant integration for garage door drives with Bluetooth (BlueSecur), dev environment"
 readme = "README.md"
 requires-python = ">=3.14.2"
 dependencies = []
@@ -9,7 +9,7 @@ dependencies = []
 [dependency-groups]
 dev = [
     "bleak>=0.21",
-    # CLI over the ESPHome BT proxy (cli/hoermann_ble_cli/radio.py)
+    # CLI over the ESPHome BT proxy (cli/garage_door_ble_cli/radio.py)
     "bleak-esphome>=4.1",
     "cryptography>=42",
     "pytest-homeassistant-custom-component==0.13.374",
@@ -38,12 +38,12 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 # Code aus den Forks (ADR 0001): Stilregeln der Quelle, nicht neu bewertet
-"custom_components/hoermann_ble/hoermann_lib/*" = ["ASYNC109", "B904", "B905", "RUF006", "SIM105"]
+"custom_components/garage_door_ble/drive_lib/*" = ["ASYNC109", "B904", "B905", "RUF006", "SIM105"]
 "cli/*" = ["ASYNC109", "B904", "B905", "RUF006", "SIM105"]
 "tests/lib/*" = ["RUF006", "RUF043"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["custom_components", "hoermann_ble_cli", "hoermann_lib"]
+known-first-party = ["custom_components", "garage_door_ble_cli", "drive_lib"]
 known-third-party = ["homeassistant"]
 
 [tool.pytest.ini_options]
@@ -51,4 +51,4 @@ testpaths = ["tests"]
 pythonpath = [".", "cli"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "--cov=custom_components/hoermann_ble --cov-report=term-missing --cov-fail-under=80"
+addopts = "--cov=custom_components/garage_door_ble --cov-report=term-missing --cov-fail-under=80"

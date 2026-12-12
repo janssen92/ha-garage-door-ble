@@ -11,11 +11,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from sim_drive import SimDrive
 
-from custom_components.hoermann_ble.controller import DriveController, _async_connected, _link
-from custom_components.hoermann_ble.hoermann_lib import (
+from custom_components.garage_door_ble.controller import DriveController, _async_connected, _link
+from custom_components.garage_door_ble.drive_lib import (
+    DriveClient,
     DriveDisconnected,
     DriveUnreachable,
-    HoermannClient,
     NoAcknowledgement,
 )
 
@@ -40,7 +40,7 @@ def fast():
     async def no_sleep(delay, *args):
         await real_sleep(0)
 
-    with patch("custom_components.hoermann_ble.controller.asyncio.sleep", no_sleep):
+    with patch("custom_components.garage_door_ble.controller.asyncio.sleep", no_sleep):
         yield
 
 
@@ -49,11 +49,11 @@ async def test_sends_the_channel_and_disconnects(
 ) -> None:
     with (
         patch(
-            "custom_components.hoermann_ble.controller.bluetooth.async_ble_device_from_address",
+            "custom_components.garage_door_ble.controller.bluetooth.async_ble_device_from_address",
             return_value=MagicMock(),
         ),
         patch(
-            "custom_components.hoermann_ble.controller.establish_connection",
+            "custom_components.garage_door_ble.controller.establish_connection",
             side_effect=lambda *a, **k: drive.bleak_client(),
         ) as connect,
     ):
@@ -71,10 +71,10 @@ async def test_nothing_is_sent_if_no_longer_wanted(
     """Asked after connecting, right before the command would go out."""
     with (
         patch(
-            "custom_components.hoermann_ble.controller.bluetooth.async_ble_device_from_address",
+            "custom_components.garage_door_ble.controller.bluetooth.async_ble_device_from_address",
             return_value=MagicMock(),
         ),
-        patch("custom_components.hoermann_ble.controller.establish_connection", return_value=drive.bleak_client()),
+        patch("custom_components.garage_door_ble.controller.establish_connection", return_value=drive.bleak_client()),
     ):
         assert await controller.async_send_channel(1, lambda: False) is False
     assert drive.received_channels == []
@@ -83,7 +83,9 @@ async def test_nothing_is_sent_if_no_longer_wanted(
 
 async def test_no_connectable_path(hass: HomeAssistant, controller: DriveController) -> None:
     with (
-        patch("custom_components.hoermann_ble.controller.bluetooth.async_ble_device_from_address", return_value=None),
+        patch(
+            "custom_components.garage_door_ble.controller.bluetooth.async_ble_device_from_address", return_value=None
+        ),
         pytest.raises(HomeAssistantError) as err,
     ):
         await controller.async_send_channel(1)
@@ -93,10 +95,12 @@ async def test_no_connectable_path(hass: HomeAssistant, controller: DriveControl
 async def test_connection_failure(hass: HomeAssistant, controller: DriveController) -> None:
     with (
         patch(
-            "custom_components.hoermann_ble.controller.bluetooth.async_ble_device_from_address",
+            "custom_components.garage_door_ble.controller.bluetooth.async_ble_device_from_address",
             return_value=MagicMock(),
         ),
-        patch("custom_components.hoermann_ble.controller.establish_connection", side_effect=BleakError("out of range")),
+        patch(
+            "custom_components.garage_door_ble.controller.establish_connection", side_effect=BleakError("out of range")
+        ),
         pytest.raises(HomeAssistantError) as err,
     ):
         await controller.async_send_channel(1)
@@ -108,10 +112,10 @@ async def test_drive_disconnects_mid_command(hass: HomeAssistant, controller: Dr
     drive.drop_after_chunks = 1
     with (
         patch(
-            "custom_components.hoermann_ble.controller.bluetooth.async_ble_device_from_address",
+            "custom_components.garage_door_ble.controller.bluetooth.async_ble_device_from_address",
             return_value=MagicMock(),
         ),
-        patch("custom_components.hoermann_ble.controller.establish_connection", return_value=drive.bleak_client()),
+        patch("custom_components.garage_door_ble.controller.establish_connection", return_value=drive.bleak_client()),
         pytest.raises(HomeAssistantError) as err,
     ):
         await controller.async_send_channel(1)
@@ -124,10 +128,10 @@ async def test_reads_properties(hass: HomeAssistant, controller: DriveController
     drive.properties = {17: 2, 18: 1}
     with (
         patch(
-            "custom_components.hoermann_ble.controller.bluetooth.async_ble_device_from_address",
+            "custom_components.garage_door_ble.controller.bluetooth.async_ble_device_from_address",
             return_value=MagicMock(),
         ),
-        patch("custom_components.hoermann_ble.controller.establish_connection", return_value=drive.bleak_client()),
+        patch("custom_components.garage_door_ble.controller.establish_connection", return_value=drive.bleak_client()),
     ):
         assert await controller.async_read_properties([17]) == {17: 2}
     assert drive.rejected == []
@@ -136,16 +140,16 @@ async def test_reads_properties(hass: HomeAssistant, controller: DriveController
 async def _talk(hass: HomeAssistant, drive: SimDrive, exchange, within: float = 5.0):
     with (
         patch(
-            "custom_components.hoermann_ble.controller.bluetooth.async_ble_device_from_address",
+            "custom_components.garage_door_ble.controller.bluetooth.async_ble_device_from_address",
             return_value=MagicMock(),
         ),
-        patch("custom_components.hoermann_ble.controller.establish_connection", return_value=drive.bleak_client()),
+        patch("custom_components.garage_door_ble.controller.establish_connection", return_value=drive.bleak_client()),
     ):
         return await _async_connected(hass, ADDRESS, "Garage", exchange, within=within)
 
 
 async def test_bluetooth_error_while_talking_is_a_lost_link(hass: HomeAssistant, drive: SimDrive) -> None:
-    async def exchange(_hoermann):
+    async def exchange(_client):
         raise BleakError("gone")
 
     with pytest.raises(DriveDisconnected) as err:
@@ -157,7 +161,7 @@ async def test_bluetooth_error_while_talking_is_a_lost_link(hass: HomeAssistant,
 async def test_time_running_out_after_sending_leaves_the_outcome_open(hass: HomeAssistant, drive: SimDrive) -> None:
     """The command may be out: a second press must not count on 'nothing happened'."""
 
-    async def exchange(_hoermann):
+    async def exchange(_client):
         await asyncio.Event().wait()
 
     with pytest.raises(NoAcknowledgement) as err:
@@ -167,18 +171,18 @@ async def test_time_running_out_after_sending_leaves_the_outcome_open(hass: Home
 
 
 async def test_problems_before_sending_mean_nothing_was_sent(hass: HomeAssistant, drive: SimDrive) -> None:
-    async def never(_hoermann):
+    async def never(_client):
         raise AssertionError("must not run")
 
     async def hang(*_args, **_kwargs):
         await asyncio.Event().wait()
 
     with (
-        patch.object(HoermannClient, "wait_for_any_notification", side_effect=BleakError("gone")),
+        patch.object(DriveClient, "wait_for_any_notification", side_effect=BleakError("gone")),
         pytest.raises(DriveUnreachable),
     ):
         await _talk(hass, drive, never)
-    with patch.object(HoermannClient, "wait_for_any_notification", hang), pytest.raises(DriveUnreachable):
+    with patch.object(DriveClient, "wait_for_any_notification", hang), pytest.raises(DriveUnreachable):
         await _talk(hass, drive, never, within=0.05)
 
 
@@ -186,11 +190,11 @@ async def test_one_connection_per_drive(hass: HomeAssistant, controller: DriveCo
     """Pairing (or anything else on the drive) holds the lock: a command waits."""
     with (
         patch(
-            "custom_components.hoermann_ble.controller.bluetooth.async_ble_device_from_address",
+            "custom_components.garage_door_ble.controller.bluetooth.async_ble_device_from_address",
             return_value=MagicMock(),
         ),
         patch(
-            "custom_components.hoermann_ble.controller.establish_connection", return_value=drive.bleak_client()
+            "custom_components.garage_door_ble.controller.establish_connection", return_value=drive.bleak_client()
         ) as connect,
     ):
         async with _link(hass, ADDRESS).lock:

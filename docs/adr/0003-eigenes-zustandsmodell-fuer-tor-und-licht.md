@@ -1,6 +1,6 @@
 # Eigenes Zustandsmodell für Tor und Licht
 
-HA sendet nicht jeden Befehl direkt an den Antrieb. Ein eigenes Zustandsmodell entscheidet, ob ein Befehl gerade Sinn ergibt. Grund sind die Messungen an Tor 1 (11.12.2026, `docs/hoermann-ble.md`): Derselbe Kanal wirkt je nach Lage verschieden. Ein zweites „Zu“ während der Zu-Fahrt stoppt das Tor, ein Impuls vor Fahrtbeginn wird verschluckt, und das Licht hat keinen Status.
+HA sendet nicht jeden Befehl direkt an den Antrieb. Ein eigenes Zustandsmodell entscheidet, ob ein Befehl gerade Sinn ergibt. Grund sind die Messungen an Tor 1 (11.12.2026, `docs/befunde.md`): Derselbe Kanal wirkt je nach Lage verschieden. Ein zweites „Zu“ während der Zu-Fahrt stoppt das Tor, ein Impuls vor Fahrtbeginn wird verschluckt, und das Licht hat keinen Status.
 
 ## Tor
 

@@ -16,8 +16,8 @@ from pytest_homeassistant_custom_component.common import (
     mock_restore_cache,
 )
 
-from custom_components.hoermann_ble import door as door_module
-from custom_components.hoermann_ble.const import (
+from custom_components.garage_door_ble import door as door_module
+from custom_components.garage_door_ble.const import (
     CHANNEL_CLOSE,
     CHANNEL_IMPULSE,
     CHANNEL_LIGHT,
@@ -27,9 +27,9 @@ from custom_components.hoermann_ble.const import (
     DEFAULT_AFTERGLOW,
     MENU_AFTERGLOW,
 )
-from custom_components.hoermann_ble.door import Command, Decision, DoorState, afterglow_seconds, decide, door_state
-from custom_components.hoermann_ble.hoermann_lib.errors import DriveDisconnected
-from custom_components.hoermann_ble.hoermann_lib.menu_settings import menu_setting_for_number, menu_table_for_product
+from custom_components.garage_door_ble.door import Command, Decision, DoorState, afterglow_seconds, decide, door_state
+from custom_components.garage_door_ble.drive_lib.errors import DriveDisconnected
+from custom_components.garage_door_ble.drive_lib.menu_settings import menu_setting_for_number, menu_table_for_product
 
 from .conftest import inject, long_packet, short_packet
 
@@ -118,7 +118,7 @@ async def drive(hass: HomeAssistant, entry_with_key: MockConfigEntry, monkeypatc
     async def send(channel: int, still_wanted: Callable[[], bool] | None = None) -> bool:
         return await fake.send(channel, still_wanted)  # looked up per call, tests may replace it
 
-    with patch("custom_components.hoermann_ble.controller.DriveController.async_send_channel", side_effect=send):
+    with patch("custom_components.garage_door_ble.controller.DriveController.async_send_channel", side_effect=send):
         assert await hass.config_entries.async_setup(entry_with_key.entry_id)
         await hass.async_block_till_done()
         assert entry_with_key.state is ConfigEntryState.LOADED
@@ -436,7 +436,7 @@ def test_afterglow_seconds(value, seconds) -> None:
 
 async def test_afterglow_is_read_from_the_drive_after_the_first_run(hass: HomeAssistant, drive: Drive, freezer) -> None:
     read = AsyncMock(return_value={SM4_AFTERGLOW.menu_group: 3})  # 120 s
-    with patch("custom_components.hoermann_ble.controller.DriveController.async_read_properties", read):
+    with patch("custom_components.garage_door_ble.controller.DriveController.async_read_properties", read):
         drive.at(0)
         await _settle(hass)
         drive.runs(10, 30)()
@@ -468,7 +468,7 @@ async def test_afterglow_is_read_from_the_drive_after_the_first_run(hass: HomeAs
 
 async def test_failed_afterglow_read_is_retried_after_the_next_run(hass: HomeAssistant, drive: Drive) -> None:
     read = AsyncMock(side_effect=[HomeAssistantError("out of range"), {SM4_AFTERGLOW.menu_group: 1}])
-    with patch("custom_components.hoermann_ble.controller.DriveController.async_read_properties", read):
+    with patch("custom_components.garage_door_ble.controller.DriveController.async_read_properties", read):
         for start, end in ((0, 100), (100, 0)):
             drive.runs(start + 1 if start == 0 else start - 1)()
             await _settle(hass)
@@ -482,7 +482,7 @@ async def test_afterglow_of_an_unknown_drive_is_not_read(
 ) -> None:
     read = AsyncMock()
     hass.config_entries.async_update_entry(entry_with_key, data={**entry_with_key.data, CONF_PRODUCT_ID: 99})
-    with patch("custom_components.hoermann_ble.controller.DriveController.async_read_properties", read):
+    with patch("custom_components.garage_door_ble.controller.DriveController.async_read_properties", read):
         drive.runs(1)()
         await _settle(hass)
         drive.at(100)

@@ -1,0 +1,196 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "description": "Choose the drive to set up.",
+        "data": {
+          "address": "Drive"
+        }
+      },
+      "choose": {
+        "description": "{name} ({address}): pair it to control the door, or only show its state.",
+        "menu_options": {
+          "pair": "Pair (control the door)",
+          "sensors_only": "Sensors only (pair later via reconfigure)"
+        }
+      },
+      "pair": {
+        "title": "Pair {name}",
+        "description": "Enter the text of the QR code on the drive's nameplate (scan it with any QR app and copy the text).\n\nThe drive must be in pairing mode: press its Bluetooth button, the Bluetooth symbol blinks for 5 minutes. Pairing works only once. If the drive is already paired (another app, Home Assistant, a tool), do a Bluetooth reset first; it deletes all Bluetooth keys, remote controls keep working. Other drives: see their manual. SupraMatic 4:\n1. Hold PRG for 5 s until `00` lights up.\n2. Press ▲ to menu `19`, press PRG once: `00` blinks.\n3. Press ▲ to `02` (Bluetooth). **Not `04`**, that deletes the remote controls too, and not `01`.\n4. Hold PRG for 5 s: `02` blinks, then fast, then `19` lights up. Release.\n5. Press ▼ to `00`, press PRG once.\n6. Press the Bluetooth button if the symbol does not blink. A steady symbol means Bluetooth is on: one press turns it off, the next one back to pairing mode.",
+        "data": {
+          "qr_text": "QR text"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Drive is already set up",
+      "no_devices_found": "[%key:common::config_flow::abort::no_devices_found%]",
+      "paired": "Paired - the door can now be controlled."
+    },
+    "error": {
+      "qr_invalid": "That is not the text of the drive's QR code (version 2 or 3), or it is incomplete.",
+      "qr_wrong_drive": "This QR code belongs to a different drive.",
+      "pairing_window_closed": "The drive does not accept a new pairing. Press its Bluetooth button (the symbol must blink) and try again. If it is already paired, a Bluetooth reset is needed first (steps above).",
+      "registration_rejected": "The drive refused the pairing: {error}",
+      "disconnected": "The drive dropped the connection before handing out a key: {error} Mostly it is already paired: do the Bluetooth reset (steps above), then try again.",
+      "outcome_unknown": "The drive did not confirm the pairing: {error} It may have handed out a key that never arrived. Try again; if the drive refuses, a Bluetooth reset is needed first (steps above).",
+      "cannot_connect": "The drive cannot be reached: {error} A Bluetooth adapter or proxy that can connect must be in range.",
+      "unknown": "Pairing failed: {error}"
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "moving": {
+        "name": "Moving"
+      },
+      "maintenance_required": {
+        "name": "Maintenance required"
+      },
+      "protection_active": {
+        "name": "Protection active"
+      },
+      "vacation_mode": {
+        "name": "Vacation mode"
+      },
+      "emergency_mode": {
+        "name": "Emergency mode"
+      },
+      "warning_time": {
+        "name": "Warning time"
+      },
+      "admins_can_be_teached": {
+        "name": "Pairing window open"
+      }
+    },
+    "button": {
+      "ventilation": {
+        "name": "Ventilation position"
+      },
+      "acknowledge_alarm": {
+        "name": "Acknowledge open-door alarm"
+      }
+    },
+    "event": {
+      "open_alarm": {
+        "name": "Open-door alarm",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "ventilating": "Ventilating (hint)",
+              "warning": "Warning",
+              "alarm": "Alarm",
+              "repeat": "Alarm repeated",
+              "acknowledged": "Acknowledged",
+              "cleared": "Cleared"
+            }
+          },
+          "level": {
+            "name": "Level"
+          }
+        }
+      }
+    },
+    "light": {
+      "light": {
+        "name": "Light"
+      }
+    },
+    "number": {
+      "warning_after": {
+        "name": "Open-door warning after"
+      },
+      "alarm_after": {
+        "name": "Open-door alarm after"
+      },
+      "repeat": {
+        "name": "Repeat open-door alarm every"
+      },
+      "ventilation_max": {
+        "name": "Ventilating up to"
+      }
+    },
+    "sensor": {
+      "position": {
+        "name": "Position"
+      },
+      "operating_hours": {
+        "name": "Operating hours"
+      },
+      "cycles": {
+        "name": "Door cycles"
+      },
+      "last_event": {
+        "name": "Last event",
+        "state": {
+          "register_root": "Device paired",
+          "relais": "Relay switched",
+          "blocked_admin": "Admin blocked",
+          "blocked_user": "User blocked",
+          "blocked_otk": "One-time key blocked",
+          "executed_admin_action": "Admin action",
+          "clocktime_changed": "Clock changed",
+          "action_rejected": "Action rejected",
+          "impuls_with_clock": "Command"
+        },
+        "state_attributes": {
+          "time": {
+            "name": "Time"
+          },
+          "channel": {
+            "name": "Channel"
+          }
+        }
+      },
+      "open_level": {
+        "name": "Open-door level",
+        "state": {
+          "closed": "Closed",
+          "ventilating": "Ventilating",
+          "open": "Open",
+          "warning": "Warning",
+          "alarm": "Alarm"
+        },
+        "state_attributes": {
+          "since": {
+            "name": "Since"
+          },
+          "acknowledged": {
+            "name": "Acknowledged"
+          }
+        }
+      }
+    },
+    "switch": {
+      "ventilation_hint": {
+        "name": "Hint while ventilating"
+      }
+    }
+  },
+  "exceptions": {
+    "no_connectable_path": {
+      "message": "No Bluetooth adapter or proxy that can connect to {address} is in range. Sensors keep working, but control needs a connectable adapter."
+    },
+    "command_failed": {
+      "message": "Sending the command to {address} failed: {error}"
+    },
+    "door_moving": {
+      "message": "The door is moving - only stop is possible now."
+    },
+    "state_unknown": {
+      "message": "The door's state is not known yet (no advertisement received). Try again in a moment."
+    },
+    "not_started": {
+      "message": "The command was sent, but the door did not start moving."
+    },
+    "drive_busy": {
+      "message": "The drive is busy with another command."
+    }
+  },
+  "issues": {
+    "pairing_window_open": {
+      "title": "Pairing window of {name} is open",
+      "description": "{name} is paired, but its drive accepts new pairings. Anyone in Bluetooth range who has the QR text from its nameplate can pair another device and move the door. Check the drive: it should accept new pairings only right after its Bluetooth button was pressed."
+    }
+  }
+}

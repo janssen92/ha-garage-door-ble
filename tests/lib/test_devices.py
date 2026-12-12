@@ -1,4 +1,4 @@
-from custom_components.hoermann_ble.hoermann_lib.devices import (
+from custom_components.garage_door_ble.drive_lib.devices import (
     DeviceInfo,
     default_devices_registry_path,
     get_device_info,

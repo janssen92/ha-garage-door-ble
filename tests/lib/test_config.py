@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from custom_components.hoermann_ble.hoermann_lib import config
+from custom_components.garage_door_ble.drive_lib import config
 
 
 def test_resolve_config_dir_override_wins(tmp_path, monkeypatch):

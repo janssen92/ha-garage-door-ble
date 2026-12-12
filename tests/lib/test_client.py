@@ -7,11 +7,11 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-import custom_components.hoermann_ble.hoermann_lib.client as client_module
-from custom_components.hoermann_ble.hoermann_lib import protocol as p
-from custom_components.hoermann_ble.hoermann_lib.client import HoermannClient
-from custom_components.hoermann_ble.hoermann_lib.credentials import Credentials
-from custom_components.hoermann_ble.hoermann_lib.errors import (
+import custom_components.garage_door_ble.drive_lib.client as client_module
+from custom_components.garage_door_ble.drive_lib import protocol as p
+from custom_components.garage_door_ble.drive_lib.client import DriveClient
+from custom_components.garage_door_ble.drive_lib.credentials import Credentials
+from custom_components.garage_door_ble.drive_lib.errors import (
     ChallengeMissing,
     DriveDisconnected,
     NoAcknowledgement,
@@ -19,13 +19,13 @@ from custom_components.hoermann_ble.hoermann_lib.errors import (
     PropertiesRejected,
     RegistrationRejected,
 )
-from custom_components.hoermann_ble.hoermann_lib.transport import BleTransport
+from custom_components.garage_door_ble.drive_lib.transport import BleTransport
 
 from .qr_texts import PREFIX_V2
 
 
 class FakeTransport(BleTransport):
-    """In-memory BleTransport - lets tests drive HoermannClient without real BLE hardware.
+    """In-memory BleTransport - lets tests drive DriveClient without real BLE hardware.
     Mirrors the pattern validated live against a real Supramatic E4 (see the scratchpad
     scripts this was adapted from)."""
 
@@ -84,7 +84,7 @@ def _make_qr_text() -> tuple[str, rsa.RSAPrivateKey]:
     return PREFIX_V2 + base64.b64encode(der).decode(), private_key
 
 
-async def _enable(client: HoermannClient, transport: FakeTransport) -> None:
+async def _enable(client: DriveClient, transport: FakeTransport) -> None:
     transport.notify(make_signed_notification_frame(os.urandom(8), p.NOTIF_ENABLED, b""))
     await client.wait_for_any_notification(timeout=2.0)
 
@@ -95,7 +95,7 @@ async def test_register_success(monkeypatch):
     monkeypatch.setattr(client_module.secrets, "token_bytes", lambda n: fixed_register_key)
 
     transport = FakeTransport()
-    async with HoermannClient(transport) as client:
+    async with DriveClient(transport) as client:
         await _enable(client, transport)
 
         device_wire_value = os.urandom(32)
@@ -122,7 +122,7 @@ async def _register(respond, *, answer_timeout: float = 2.0, **kwargs) -> Creden
     """Runs a registration against `respond(client, transport)`, which plays the drive."""
     qr_text, _private_key = _make_qr_text()
     transport = FakeTransport()
-    async with HoermannClient(transport) as client:
+    async with DriveClient(transport) as client:
         await _enable(client, transport)
         drive = asyncio.create_task(respond(client, transport))
         try:
@@ -153,7 +153,7 @@ async def test_register_without_root_key_but_link_up():
 async def test_nothing_is_sent_without_a_challenge():
     creds = Credentials(device_address="AA:BB:CC:DD:EE:FF", root_id=7, root_key=os.urandom(32))
     transport = FakeTransport()
-    async with HoermannClient(transport) as client:
+    async with DriveClient(transport) as client:
         with pytest.raises(ChallengeMissing):
             await client.register(_make_qr_text()[0], "AA:BB:CC:DD:EE:FF")
         with pytest.raises(ChallengeMissing):
@@ -187,7 +187,7 @@ async def test_register_drive_disconnects_after_register_root():
 
 async def test_register_closed_pairing_window_sends_nothing():
     transport = FakeTransport()
-    async with HoermannClient(transport) as client:
+    async with DriveClient(transport) as client:
         with pytest.raises(PairingWindowClosed):
             await client.register(_make_qr_text()[0], "AA:BB:CC:DD:EE:FF", pairing_window_open=False)
     assert transport.written == []
@@ -212,7 +212,7 @@ async def test_register_keeps_a_root_key_followed_by_other_events():
 async def test_register_does_not_log_the_qr_prefix():
     lines: list[str] = []
     transport = FakeTransport()
-    async with HoermannClient(transport, on_log=lines.append) as client:
+    async with DriveClient(transport, on_log=lines.append) as client:
         await _enable(client, transport)
         transport.drop()
         with pytest.raises(DriveDisconnected):
@@ -224,7 +224,7 @@ async def test_notification_contents_are_not_logged():
     lines: list[str] = []
     transport = FakeTransport()
     challenge, root = os.urandom(8), os.urandom(34)
-    async with HoermannClient(transport, on_log=lines.append):
+    async with DriveClient(transport, on_log=lines.append):
         transport.notify(make_signed_notification_frame(challenge, p.NOTIF_ROOT_KEY, root))
         transport.notify(bytes([p.ROUTING_BLUECONTROL, 7, 0]) + root[:4])  # unknown io_id
     log = "\n".join(lines)
@@ -236,7 +236,7 @@ async def test_notification_contents_are_not_logged():
 async def test_write_on_a_dead_link_is_reported_as_disconnect():
     creds = Credentials(device_address="AA:BB:CC:DD:EE:FF", root_id=7, root_key=os.urandom(32))
     transport = FakeTransport()
-    async with HoermannClient(transport) as client:
+    async with DriveClient(transport) as client:
         await _enable(client, transport)
         transport.drop(0x13)
         with pytest.raises(DriveDisconnected) as err:
@@ -247,7 +247,7 @@ async def test_write_on_a_dead_link_is_reported_as_disconnect():
 
 async def test_first_notification_missing():
     transport = FakeTransport()
-    async with HoermannClient(transport) as client:
+    async with DriveClient(transport) as client:
         with pytest.raises(NoAcknowledgement):
             await client.wait_for_any_notification(timeout=0.05)
         transport.drop()
@@ -257,7 +257,7 @@ async def test_first_notification_missing():
 
 async def test_wait_for_disconnect():
     transport = FakeTransport()
-    async with HoermannClient(transport) as client:
+    async with DriveClient(transport) as client:
         assert not await client.wait_for_disconnect(timeout=0.05)
         transport.drop()
         assert await client.wait_for_disconnect(timeout=0.05)
@@ -272,7 +272,7 @@ async def test_aborted_connect_closes_the_link():
 
     transport.connect = _connect
     with pytest.raises(asyncio.CancelledError):
-        async with HoermannClient(transport):
+        async with DriveClient(transport):
             pass
     assert not transport.is_connected
 
@@ -285,7 +285,7 @@ async def test_failing_cleanup_does_not_hide_the_cause():
 
     transport.disconnect = _fail
     with pytest.raises(DriveDisconnected):
-        async with HoermannClient(transport):
+        async with DriveClient(transport):
             raise DriveDisconnected("testing", outcome_unknown=True)
 
 
@@ -297,7 +297,7 @@ async def test_failed_subscription_closes_the_link():
 
     transport.start_notify = _fail
     with pytest.raises(RuntimeError):
-        async with HoermannClient(transport):
+        async with DriveClient(transport):
             pass
     assert not transport.is_connected
 
@@ -310,7 +310,7 @@ async def test_open_channel_sends_expected_frame(monkeypatch):
     creds = Credentials(device_address="AA:BB:CC:DD:EE:FF", root_id=7, root_key=root_key)
     transport = FakeTransport()
 
-    async with HoermannClient(transport) as client:
+    async with DriveClient(transport) as client:
         challenge = os.urandom(8)
         transport.notify(make_signed_notification_frame(challenge, p.NOTIF_ENABLED, b""))
         await client.wait_for_any_notification(timeout=2.0)
@@ -324,7 +324,7 @@ async def test_open_channel_sends_expected_frame(monkeypatch):
 async def test_open_channel_rejects_invalid_channel():
     transport = FakeTransport()
     creds = Credentials(device_address="AA:BB:CC:DD:EE:FF", root_id=7, root_key=os.urandom(32))
-    async with HoermannClient(transport) as client:
+    async with DriveClient(transport) as client:
         await _enable(client, transport)
         with pytest.raises(ValueError):
             await client.open_channel(creds, channel=9)
@@ -334,7 +334,7 @@ async def test_read_properties_full_and_selected():
     creds = Credentials(device_address="AA:BB:CC:DD:EE:FF", root_id=7, root_key=os.urandom(32))
     transport = FakeTransport()
 
-    async with HoermannClient(transport) as client:
+    async with DriveClient(transport) as client:
         await _enable(client, transport)
 
         async def responder_full():
@@ -376,7 +376,7 @@ async def test_write_properties_accepted():
     creds = Credentials(device_address="AA:BB:CC:DD:EE:FF", root_id=7, root_key=os.urandom(32))
     transport = FakeTransport()
 
-    async with HoermannClient(transport) as client:
+    async with DriveClient(transport) as client:
         await _enable(client, transport)
 
         async def responder():
@@ -392,7 +392,7 @@ async def test_write_properties_rejected():
     creds = Credentials(device_address="AA:BB:CC:DD:EE:FF", root_id=7, root_key=os.urandom(32))
     transport = FakeTransport()
 
-    async with HoermannClient(transport) as client:
+    async with DriveClient(transport) as client:
         await _enable(client, transport)
 
         async def responder():
@@ -409,7 +409,7 @@ async def test_read_log():
     creds = Credentials(device_address="AA:BB:CC:DD:EE:FF", root_id=7, root_key=os.urandom(32))
     transport = FakeTransport()
 
-    async with HoermannClient(transport) as client:
+    async with DriveClient(transport) as client:
         await _enable(client, transport)
 
         async def responder():
@@ -438,7 +438,7 @@ async def test_read_service_data():
     creds = Credentials(device_address="AA:BB:CC:DD:EE:FF", root_id=7, root_key=os.urandom(32))
     transport = FakeTransport()
 
-    async with HoermannClient(transport) as client:
+    async with DriveClient(transport) as client:
         await _enable(client, transport)
 
         async def responder():

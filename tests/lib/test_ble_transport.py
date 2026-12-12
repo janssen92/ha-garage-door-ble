@@ -9,10 +9,10 @@ must not connect again and disconnect() must not drop the caller-owned client.
 import pytest
 from bleak.exc import BleakError
 
-import custom_components.hoermann_ble.hoermann_lib.ble_transport as ble_transport_module
-from custom_components.hoermann_ble.hoermann_lib.ble_transport import BleakTransport
-from custom_components.hoermann_ble.hoermann_lib.errors import DriveUnreachable
-from custom_components.hoermann_ble.hoermann_lib.protocol import BC_RX, BC_TX
+import custom_components.garage_door_ble.drive_lib.ble_transport as ble_transport_module
+from custom_components.garage_door_ble.drive_lib.ble_transport import BleakTransport
+from custom_components.garage_door_ble.drive_lib.errors import DriveUnreachable
+from custom_components.garage_door_ble.drive_lib.protocol import BC_RX, BC_TX
 
 
 class FakeBleakClient:

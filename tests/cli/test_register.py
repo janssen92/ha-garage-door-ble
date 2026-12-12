@@ -11,12 +11,12 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-import hoermann_ble_cli  # noqa: F401  (puts the library on sys.path)
-from hoermann_ble_cli import cli
-from hoermann_lib import BC_SERVICE, Credentials
-from hoermann_lib import protocol as p
-from hoermann_lib.advertisement import COMPANY_ID
-from hoermann_lib.transport import BleTransport
+import garage_door_ble_cli  # noqa: F401  (puts the library on sys.path)
+from drive_lib import BC_SERVICE, Credentials
+from drive_lib import protocol as p
+from drive_lib.advertisement import COMPANY_ID
+from drive_lib.transport import BleTransport
+from garage_door_ble_cli import cli
 
 ADDRESS = "AA:BB:CC:DD:EE:FF"
 SERIAL = 300000000000000017
@@ -116,7 +116,7 @@ def run(monkeypatch, tmp_path):
             yield radio
 
         monkeypatch.setattr(cli, "open_radio", _open)
-        monkeypatch.setattr(sys, "argv", ["hoermann", "--config-dir", str(tmp_path), *argv])
+        monkeypatch.setattr(sys, "argv", ["garage-door-ble", "--config-dir", str(tmp_path), *argv])
         cli.main()
 
     return _run

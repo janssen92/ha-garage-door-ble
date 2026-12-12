@@ -1,13 +1,13 @@
 """Simulated Hoermann drive behind the GATT client - the main test seam (#10).
 
 Plays the drive's side of the protocol as observed live on a SupraMatic 4
-(docs/hoermann-ble.md): its own RSA key (so the QR texts match), a fresh
+(docs/befunde.md): its own RSA key (so the QR texts match), a fresh
 challenge in every notification, registration (Encrypted-Ack, then the root key
 on REGISTER_ROOT), HMAC check of every signed command and a record of the
 channels it switched.
 
 Two adapters connect a client to it:
-- `SimDrive.transport()` - a BleTransport for HoermannClient (lib and CLI tests),
+- `SimDrive.transport()` - a BleTransport for DriveClient (lib and CLI tests),
 - `SimDrive.bleak_client()` - the subset of a BleakClient that BleakTransport
   uses, for code that gets its client from `establish_connection` (controller).
 
@@ -31,9 +31,9 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from lib.qr_texts import PREFIX_V2, PREFIX_V3
 
-from custom_components.hoermann_ble.hoermann_lib import protocol as p
-from custom_components.hoermann_ble.hoermann_lib.credentials import Credentials
-from custom_components.hoermann_ble.hoermann_lib.transport import BleTransport
+from custom_components.garage_door_ble.drive_lib import protocol as p
+from custom_components.garage_door_ble.drive_lib.credentials import Credentials
+from custom_components.garage_door_ble.drive_lib.transport import BleTransport
 
 # Channels the SupraMatic 4 accepts; channel 6 makes it drop the link (live, 11.12.2026).
 ACCEPTED_CHANNELS = frozenset(range(1, 6))

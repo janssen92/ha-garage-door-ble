@@ -19,18 +19,18 @@ Jedes Tor, auch ohne Koppeln, hat:
 Bis „Lüften bis“ gilt das Tor nicht als offen. Der Zeitlauf zählt ab dem Öffnen und übersteht einen Neustart.
 
 Benachrichtigungen schickt die Integration nicht selbst. Dafür gibt es den Blueprint
-[`blueprints/automation/hoermann_ble/tor_offen.yaml`](blueprints/automation/hoermann_ble/tor_offen.yaml)
+[`blueprints/automation/garage_door_ble/tor_offen.yaml`](blueprints/automation/garage_door_ble/tor_offen.yaml)
 (HA-App und/oder Telegram, Knöpfe „Quittieren“ und bei gekoppeltem Tor „Schließen“ mit Rückmeldung).
 Import in HA: *Einstellungen → Automationen & Szenen → Blueprints → Blueprint importieren* mit dem Link zur Datei.
 
 ## Aufbau
 
-- `custom_components/hoermann_ble/` – HA-Integration (Domain `hoermann_ble`)
-  - `hoermann_lib/` – Protokoll, Krypto, BLE-Client (ohne HA-Abhängigkeit)
-- `cli/hoermann_ble_cli/` – CLI auf derselben Lib, über lokalen Adapter oder ESPHome-BT-Proxy (`--proxy`):
-  `PYTHONPATH=cli python -m hoermann_ble_cli --help`
+- `custom_components/garage_door_ble/` – HA-Integration (Domain `garage_door_ble`)
+  - `drive_lib/` – Protokoll, Krypto, BLE-Client (ohne HA-Abhängigkeit)
+- `cli/garage_door_ble_cli/` – CLI auf derselben Lib, über lokalen Adapter oder ESPHome-BT-Proxy (`--proxy`):
+  `PYTHONPATH=cli python -m garage_door_ble_cli --help`
 - `tests/{lib,cli,integration}` – Tests
-- `docs/` – Befunde (`hoermann-ble.md`), ADRs, `tools/koppeln.sh` – Koppeln per CLI (verdeckte QR-Eingabe)
+- `docs/` – Befunde (`befunde.md`), ADRs, `tools/koppeln.sh` – Koppeln per CLI (verdeckte QR-Eingabe)
 
 ## Entwicklung
 

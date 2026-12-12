@@ -14,30 +14,30 @@ from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 from sim_drive import SimDrive
 
-from custom_components.hoermann_ble.const import (
+from custom_components.garage_door_ble.const import (
     DOMAIN,
     OPERATING_DATA_AFTER_RUN,
     OPERATING_DATA_INTERVAL,
     OPERATING_DATA_RETRY,
 )
-from custom_components.hoermann_ble.controller import DriveBusy, DriveController
-from custom_components.hoermann_ble.hoermann_lib import HoermannClient, NoAcknowledgement
-from custom_components.hoermann_ble.operating_data import (
+from custom_components.garage_door_ble.controller import DriveBusy, DriveController
+from custom_components.garage_door_ble.drive_lib import DriveClient, NoAcknowledgement
+from custom_components.garage_door_ble.operating_data import (
     SERVICE_CYCLES,
     SERVICE_OPERATING_HOURS,
     LastEvent,
     OperatingData,
     operating_data,
 )
-from custom_components.hoermann_ble.pairing_watch import issue_id
+from custom_components.garage_door_ble.pairing_watch import issue_id
 
 from .conftest import ADDRESS, inject, long_packet, short_packet
 
 HOURS = "sensor.garage_operating_hours"
 CYCLES = "sensor.garage_door_cycles"
 EVENT = "sensor.garage_last_event"
-PROPERTIES = "custom_components.hoermann_ble.controller.DriveController.async_read_properties"
-READ = "custom_components.hoermann_ble.controller.DriveController.async_read_operating_data"
+PROPERTIES = "custom_components.garage_door_ble.controller.DriveController.async_read_properties"
+READ = "custom_components.garage_door_ble.controller.DriveController.async_read_operating_data"
 
 IMPULSE = (9, 100, bytes([7, 0, 4]))  # IMPULS_WITH_CLOCK by admin 7 on channel 4
 PAIRED = (1, 50, bytes([7, 0]))
@@ -81,14 +81,14 @@ def sim() -> SimDrive:
 def controller(hass: HomeAssistant, sim: SimDrive):
     with (
         patch(
-            "custom_components.hoermann_ble.controller.bluetooth.async_ble_device_from_address",
+            "custom_components.garage_door_ble.controller.bluetooth.async_ble_device_from_address",
             return_value=MagicMock(),
         ),
         patch(
-            "custom_components.hoermann_ble.controller.establish_connection",
+            "custom_components.garage_door_ble.controller.establish_connection",
             side_effect=lambda *a, **k: sim.bleak_client(),
         ),
-        patch("custom_components.hoermann_ble.controller.asyncio.sleep", AsyncMock()),
+        patch("custom_components.garage_door_ble.controller.asyncio.sleep", AsyncMock()),
     ):
         yield DriveController(hass, sim.paired(ADDRESS), "Garage")
 
@@ -105,7 +105,7 @@ async def test_counters_survive_a_failing_log(controller: DriveController) -> No
     async def no_log(self, credentials, **kwargs):
         raise NoAcknowledgement("reading the log")
 
-    with patch.object(HoermannClient, "read_log", no_log):
+    with patch.object(DriveClient, "read_log", no_log):
         assert await controller.async_read_operating_data() == ({SERVICE_OPERATING_HOURS: 43, SERVICE_CYCLES: 12}, None)
 
 
@@ -117,7 +117,7 @@ async def test_a_command_cancels_a_background_read(controller: DriveController, 
         await hang.wait()
         return {}
 
-    with patch.object(HoermannClient, "read_service_data", slow_read):
+    with patch.object(DriveClient, "read_service_data", slow_read):
         read = asyncio.create_task(controller.async_read_operating_data())
         await started.wait()
         async with asyncio.timeout(5):  # without giving way it would wait forever
@@ -128,7 +128,7 @@ async def test_a_command_cancels_a_background_read(controller: DriveController, 
 
 
 async def test_a_background_read_does_not_wait_for_a_command(hass: HomeAssistant, controller: DriveController) -> None:
-    from custom_components.hoermann_ble.controller import _link
+    from custom_components.garage_door_ble.controller import _link
 
     async with _link(hass, ADDRESS).lock:
         with pytest.raises(DriveBusy):
@@ -148,7 +148,7 @@ async def test_cancelling_the_reader_itself_is_no_busy_drive(controller: DriveCo
         started.set()
         await hang.wait()
 
-    with patch.object(HoermannClient, "read_service_data", slow_read):
+    with patch.object(DriveClient, "read_service_data", slow_read):
         read = asyncio.create_task(controller.async_read_operating_data())
         await started.wait()
         read.cancel()

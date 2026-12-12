@@ -16,7 +16,7 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed, async_mock_service
 
-from custom_components.hoermann_ble.open_alarm import (
+from custom_components.garage_door_ble.open_alarm import (
     AlarmEvent,
     AlarmSettings,
     AlarmState,
@@ -183,7 +183,7 @@ def test_stored_round_trip_and_broken_data() -> None:
 
 
 def entity_id(hass: HomeAssistant, platform: str, key: str) -> str:
-    found = er.async_get(hass).async_get_entity_id(platform, "hoermann_ble", f"{ADDRESS}_{key}")
+    found = er.async_get(hass).async_get_entity_id(platform, "garage_door_ble", f"{ADDRESS}_{key}")
     assert found is not None
     return found
 
@@ -266,7 +266,7 @@ async def test_settings_change_and_are_stored(
 
     tick(hass, freezer, 10)  # the delayed save
     await hass.async_block_till_done()
-    stored = hass_storage[f"hoermann_ble.open_alarm.{entry_with_key.entry_id}"]["data"]
+    stored = hass_storage[f"garage_door_ble.open_alarm.{entry_with_key.entry_id}"]["data"]
     assert stored["settings"]["warning_after"] == 60
     assert stored["settings"]["ventilation_hint"] is False
     assert stored["state"]["phase"] == "open"
@@ -279,9 +279,9 @@ async def test_the_clock_survives_a_restart(
     hass: HomeAssistant, entry_with_key: MockConfigEntry, hass_storage: dict[str, Any]
 ) -> None:
     opened = dt_util.utcnow().timestamp() - 400  # alarm already due, not sent
-    hass_storage[f"hoermann_ble.open_alarm.{entry_with_key.entry_id}"] = {
+    hass_storage[f"garage_door_ble.open_alarm.{entry_with_key.entry_id}"] = {
         "version": 1,
-        "key": f"hoermann_ble.open_alarm.{entry_with_key.entry_id}",
+        "key": f"garage_door_ble.open_alarm.{entry_with_key.entry_id}",
         "data": to_stored(AlarmSettings(), AlarmState(Phase.OPEN, opened, warned=True)),
     }
     await setup(hass, entry_with_key)
@@ -292,7 +292,7 @@ async def test_the_clock_survives_a_restart(
 async def test_removing_the_entry_removes_the_settings(
     hass: HomeAssistant, entry_with_key: MockConfigEntry, hass_storage: dict[str, Any]
 ) -> None:
-    key = f"hoermann_ble.open_alarm.{entry_with_key.entry_id}"
+    key = f"garage_door_ble.open_alarm.{entry_with_key.entry_id}"
     hass_storage[key] = {"version": 1, "key": key, "data": to_stored(AlarmSettings(), AlarmState())}
     await setup(hass, entry_with_key)
     await hass.config_entries.async_remove(entry_with_key.entry_id)
@@ -302,14 +302,14 @@ async def test_removing_the_entry_removes_the_settings(
 
 # -- blueprint -------------------------------------------------------------------------
 
-BLUEPRINT = Path(__file__).parents[2] / "blueprints" / "automation" / "hoermann_ble" / "tor_offen.yaml"
+BLUEPRINT = Path(__file__).parents[2] / "blueprints" / "automation" / "garage_door_ble" / "tor_offen.yaml"
 
 
 @pytest.fixture
 async def blueprint_automation(hass: HomeAssistant, entry_with_key: MockConfigEntry, tmp_path: Path):
     """The blueprint as an automation for the door, a phone and a Telegram chat;
     the services it calls are recorded."""
-    target = tmp_path / "blueprints" / "automation" / "hoermann_ble"
+    target = tmp_path / "blueprints" / "automation" / "garage_door_ble"
     target.mkdir(parents=True)
     shutil.copy(BLUEPRINT, target)
     hass.config.config_dir = str(tmp_path)
@@ -334,7 +334,7 @@ async def blueprint_automation(hass: HomeAssistant, entry_with_key: MockConfigEn
             "automation": {
                 "id": "tor_offen",
                 "use_blueprint": {
-                    "path": "hoermann_ble/tor_offen.yaml",
+                    "path": "garage_door_ble/tor_offen.yaml",
                     "input": {"doors": [door], "mobile_devices": [phone.id], "telegram_chat": "4711"},
                 },
             }
@@ -354,14 +354,14 @@ async def test_blueprint_sends_alarm_with_buttons(hass: HomeAssistant, blueprint
 
     app = calls["notify"][-1].data
     assert "Garage" in app["message"] and "5 Minuten" in app["message"]
-    assert app["data"]["tag"] == f"hoermann_{door.replace('.', '_')}"
+    assert app["data"]["tag"] == f"garage_door_{door.replace('.', '_')}"
     assert app["data"]["actions"] == [
-        {"title": "Quittieren", "action": f"HOERMANN_ACK {door}"},
-        {"title": "Schließen", "action": f"HOERMANN_CLOSE {door}"},
+        {"title": "Quittieren", "action": f"GARAGE_DOOR_ACK {door}"},
+        {"title": "Schließen", "action": f"GARAGE_DOOR_CLOSE {door}"},
     ]
     telegram = calls["telegram"][-1].data
     assert telegram["target"] == 4711  # rendered as a number, as Telegram wants
-    assert telegram["inline_keyboard"] == [f"Quittieren:/HOERMANN_ACK {door}, Schließen:/HOERMANN_CLOSE {door}"]
+    assert telegram["inline_keyboard"] == [f"Quittieren:/GARAGE_DOOR_ACK {door}, Schließen:/GARAGE_DOOR_CLOSE {door}"]
 
 
 async def test_blueprint_acknowledge_from_the_app_and_clear(hass: HomeAssistant, blueprint_automation, freezer) -> None:
@@ -371,7 +371,7 @@ async def test_blueprint_acknowledge_from_the_app_and_clear(hass: HomeAssistant,
     tick(hass, freezer, 300)
     await hass.async_block_till_done()
 
-    hass.bus.async_fire("mobile_app_notification_action", {"action": f"HOERMANN_ACK {door}"})
+    hass.bus.async_fire("mobile_app_notification_action", {"action": f"GARAGE_DOOR_ACK {door}"})
     await hass.async_block_till_done()
     assert hass.states.get(door).attributes["event_type"] == "acknowledged"
     assert calls["notify"][-1].data["message"] == "clear_notification"
@@ -390,7 +390,7 @@ async def test_blueprint_close_from_telegram(hass: HomeAssistant, blueprint_auto
     await hass.async_block_till_done()
     assert calls["notify"][-1].data["message"] == "Garage ist offen."
 
-    hass.bus.async_fire("telegram_callback", {"id": "q1", "data": f"/HOERMANN_CLOSE {door}"})
+    hass.bus.async_fire("telegram_callback", {"id": "q1", "data": f"/GARAGE_DOOR_CLOSE {door}"})
     for _ in range(20):  # not till done: the run waits up to 60 s for the door
         await asyncio.sleep(0)
     assert calls["answer"][-1].data["callback_query_id"] == "q1"
@@ -402,7 +402,7 @@ async def test_blueprint_close_from_telegram(hass: HomeAssistant, blueprint_auto
 
 async def test_blueprint_ignores_foreign_buttons(hass: HomeAssistant, blueprint_automation) -> None:
     _, calls = blueprint_automation
-    hass.bus.async_fire("mobile_app_notification_action", {"action": "HOERMANN_CLOSE cover.someone_elses"})
+    hass.bus.async_fire("mobile_app_notification_action", {"action": "GARAGE_DOOR_CLOSE cover.someone_elses"})
     hass.bus.async_fire("telegram_callback", {"id": "q2", "data": "/whatever"})
     await hass.async_block_till_done()
     assert calls["close"] == [] and calls["answer"] == []
@@ -415,7 +415,7 @@ async def test_blueprint_close_from_the_app_succeeds(hass: HomeAssistant, bluepr
     tick(hass, freezer, 120)
     await hass.async_block_till_done()
 
-    hass.bus.async_fire("mobile_app_notification_action", {"action": f"HOERMANN_CLOSE {door}"})
+    hass.bus.async_fire("mobile_app_notification_action", {"action": f"GARAGE_DOOR_CLOSE {door}"})
     for _ in range(20):
         await asyncio.sleep(0)
     assert calls["close"]

@@ -2,10 +2,10 @@ from types import SimpleNamespace
 
 import pytest
 
-import hoermann_ble_cli  # noqa: F401  (puts the library on sys.path)
-from hoermann_ble_cli.cli import _load_credentials, _menu_group_or_exit, _resolve_menu_table
-from hoermann_lib import devices, menu_settings
-from hoermann_lib.credentials import Credentials
+import garage_door_ble_cli  # noqa: F401  (puts the library on sys.path)
+from drive_lib import devices, menu_settings
+from drive_lib.credentials import Credentials
+from garage_door_ble_cli.cli import _load_credentials, _menu_group_or_exit, _resolve_menu_table
 
 
 def _args(**kwargs):

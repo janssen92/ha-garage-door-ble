@@ -6,8 +6,8 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import dsa, padding, rsa
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from custom_components.hoermann_ble.hoermann_lib.crypto_rsa import load_device_public_key, rsa_pkcs1v15_encrypt
-from custom_components.hoermann_ble.hoermann_lib.protocol import QrFormatError
+from custom_components.garage_door_ble.drive_lib.crypto_rsa import load_device_public_key, rsa_pkcs1v15_encrypt
+from custom_components.garage_door_ble.drive_lib.protocol import QrFormatError
 
 
 def _der(key: rsa.RSAPrivateKey | dsa.DSAPrivateKey) -> bytes:

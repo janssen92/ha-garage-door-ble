@@ -1,4 +1,4 @@
-"""Tests for custom_components.hoermann_ble.hoermann_lib.protocol - pure byte-framing logic, no BLE/crypto deps."""
+"""Tests for custom_components.garage_door_ble.drive_lib.protocol - pure byte-framing logic, no BLE/crypto deps."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ import struct
 
 import pytest
 
-from custom_components.hoermann_ble.hoermann_lib import protocol as p
-from custom_components.hoermann_ble.hoermann_lib.advertisement import AdvertisementInfo
+from custom_components.garage_door_ble.drive_lib import protocol as p
+from custom_components.garage_door_ble.drive_lib.advertisement import AdvertisementInfo
 
 from .qr_texts import PREFIX_V2, PREFIX_V3, SERIAL_V2, SERIAL_V3, fake_der, qr_text
 
