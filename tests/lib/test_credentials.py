@@ -11,8 +11,8 @@ from custom_components.garage_door_ble.drive_lib.credentials import (
 
 
 def test_default_credentials_path_normalizes_mac(tmp_path):
-    path = default_credentials_path("f1:26:af:cc:41:86", config_dir=tmp_path)
-    assert path == tmp_path / "credentials" / "F1-26-AF-CC-41-86.json"
+    path = default_credentials_path("aa:bb:cc:dd:ee:01", config_dir=tmp_path)
+    assert path == tmp_path / "credentials" / "AA-BB-CC-DD-EE-01.json"
 
 
 def test_list_saved_credential_paths_empty_when_missing(tmp_path):
@@ -21,7 +21,7 @@ def test_list_saved_credential_paths_empty_when_missing(tmp_path):
 
 def test_save_and_load_roundtrip(tmp_path):
     creds = Credentials(
-        device_address="F1:26:AF:CC:41:86",
+        device_address="AA:BB:CC:DD:EE:01",
         root_id=7,
         root_key=bytes(range(32)),
         qr_prefix="0302020000030262602641451030700",

@@ -1,60 +1,71 @@
 name: Release
 
+# Started by hand: Actions → Release → Run workflow, on main, with the version.
+# Releases are immutable (repository setting): the release is created as a
+# draft, gets its zip, and is published only then - afterwards nothing changes.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'custom_components/**'
-      - 'hacs.json'
-      - '.github/workflows/release.yml'
   workflow_dispatch:
+    inputs:
+      version:
+        description: Version without "v", e.g. 0.1.0 (with a suffix like 0.2.0-beta.1 it is a pre-release)
+        required: true
+        type: string
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   test:
     uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
 
   release:
     needs: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: write  # tag and release
+      id-token: write  # signing the build provenance (Sigstore)
+      attestations: write
+    env:
+      VERSION: ${{ inputs.version }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
+      - name: Check version and branch
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::Version must look like 1.2.3 or 1.2.3-beta.1"; exit 1; }
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "::error::Releases only from main"; exit 1; }
 
-      - name: Calculate semantic version
-        id: semver
-        uses: paulhatch/semantic-version@v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          tag_prefix: "v"
-          major_pattern: "/(feat|fix|refactor)!:/"
-          minor_pattern: "/^feat:/"
-          version_format: "${major}.${minor}.${patch}"
-          bump_each_commit: true
-          search_commit_body: true
+          persist-credentials: false
 
       # HACS installs the zip attached to the release (hacs.json zip_release),
       # so the version lands in the shipped manifest without a commit back to main.
       - name: Build release zip
-        env:
-          VERSION: ${{ steps.semver.outputs.version }}
         run: |
           python3 - <<'PY'
           import json, os, pathlib
           path = pathlib.Path("custom_components/garage_door_ble/manifest.json")
           manifest = json.loads(path.read_text())
           manifest["version"] = os.environ["VERSION"]
-          path.write_text(json.dumps(manifest, indent=2) + "\n")
+          path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
           PY
           cd custom_components/garage_door_ble
-          zip -r ../../garage_door_ble.zip . -x '__pycache__/*'
+          zip -r -X ../../garage_door_ble.zip . -x '__pycache__/*'
+          cd ../..
+          sha256sum garage_door_ble.zip > garage_door_ble.zip.sha256
 
-      - name: Create GitHub release
-        uses: softprops/action-gh-release@v3
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         with:
-          tag_name: ${{ steps.semver.outputs.version_tag }}
-          name: ${{ steps.semver.outputs.version_tag }}
-          generate_release_notes: true
-          files: garage_door_ble.zip
+          subject-path: garage_door_ble.zip
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          prerelease=()
+          [[ "$VERSION" == *-* ]] && prerelease=(--prerelease)
+          gh release create "v$VERSION" garage_door_ble.zip garage_door_ble.zip.sha256 \
+            --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes --draft "${prerelease[@]}"
+          gh release edit "v$VERSION" --draft=false

@@ -200,6 +200,24 @@ async def test_retry_after_an_unclear_failure_is_rejected(hass: HomeAssistant, d
     assert drive.attempts == [CHANNEL_CLOSE]
 
 
+async def test_retry_after_a_cancelled_send_is_rejected(hass: HomeAssistant, drive: Drive) -> None:
+    """A cancelled service call (script restarted, automation stopped) may have
+    sent the impulse already. A quick "close" again would stop the door."""
+    drive.at(40)
+    await _settle(hass)
+    drive.release = asyncio.Event()
+    first = asyncio.create_task(_cover(hass, "close_cover"))
+    await asyncio.sleep(0.01)
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    drive.release.set()  # a wrongly accepted retry would go out now
+    with pytest.raises(HomeAssistantError) as err:
+        await _cover(hass, "close_cover")
+    assert err.value.translation_key == "door_moving"
+    assert drive.attempts == [CHANNEL_CLOSE]
+
+
 async def test_second_press_while_sending_is_rejected(hass: HomeAssistant, drive: Drive) -> None:
     """A double click must not reach the drive: a second "close" stops the door."""
     drive.at(40)

@@ -96,7 +96,7 @@ READ_SERVICE_DATA_COMMAND_ID = 0x0042
 # CHANNEL_6 ("ventilation") - the latter two confirmed by driving the door from
 # partial to ventilation (advertisement opening dropped to ~4%) and back to
 # partial (~12%), read straight from the advertisement. On a plain SupraMatic 4
-# (class=2, id=1, 2026-12-11) "light", "partial" (= the ventilation position the
+# (class=2, id=1) "light", "partial" (= the ventilation position the
 # user sets on that drive, 11%), "open" and "close" are verified live; CHANNEL_6
 # is rejected there (the drive drops the link, nothing moves).
 GATE_ACTIONS = {
@@ -188,6 +188,13 @@ class QrText:
         the given serial number (see AdvertisementInfo.serial_no)."""
         if self.serial_no != drive_serial_no:
             raise QrSerialMismatch(self.serial_no, drive_serial_no)
+
+
+def _require(payload: bytes, length: int, what: str) -> None:
+    """Notifications come from the air: a short one is dropped as ValueError
+    instead of failing deep inside struct/indexing."""
+    if len(payload) < length:
+        raise ValueError(f"{what} notification truncated ({len(payload)} of {length} bytes)")
 
 
 def xor_bytes(a: bytes, b: bytes) -> bytes:
@@ -319,7 +326,8 @@ class ParsedSignedNotification:
         properties = None
         log_entry = None
         service_data = None
-        if notif_type == NOTIF_ROOT_KEY and len(rest) >= 2 + SIZE_ROOT_KEY:
+        if notif_type == NOTIF_ROOT_KEY:
+            _require(rest, 2 + SIZE_ROOT_KEY, "ROOT_KEY")
             root_id = struct.unpack_from("<H", rest, 0)[0]
             root_key_wire = rest[2 : 2 + SIZE_ROOT_KEY]
         elif notif_type in (NOTIF_PROPERTIES_LIST, NOTIF_PROPERTIES_LIST_END):
@@ -363,7 +371,7 @@ def build_get_properties_frame(root_id: int, root_key: bytes, challenge: bytes) 
     (see parse_properties_list_payload() and ParsedSignedNotification.properties).
     Structurally derived from Hoermann.BleApp.Core.Services.ApplianceSettingsService.ReadSettings
     (no filter) / SAL.BlueConnect.API.Devices.BaseBluetoothService.RefreshProperties.
-    Live-verified against a real Supramatic E4 (F1:26:AF:CC:41:86): all 60 documented menu
+    Live-verified against a real Supramatic E4: all 60 documented menu
     groups (1-99) plus 101 came back with plausible values matching the `02.ai`-scoped
     SUPRAMATIC_E4_MENU_TABLE - see drive_lib.menu_settings for two additional, undocumented
     wire groups (0 and 100) observed in that same read.
@@ -446,6 +454,7 @@ def parse_properties_list_payload(payload: bytes) -> list[tuple[int, int]]:
     if not payload:
         return []
     count = payload[0]
+    _require(payload, 1 + 3 * count, "PROPERTIES_LIST")
     settings = []
     offset = 1
     for _ in range(count):
@@ -485,6 +494,7 @@ def parse_log_entry_payload(payload: bytes) -> tuple[int, int, bytes] | None:
     if not payload:
         return None
     data_length = payload[0]
+    _require(payload, 6 + data_length, "LOG")
     log_tag = payload[1]
     timestamp_raw = struct.unpack_from("<I", payload, 2)[0]
     data = payload[6 : 6 + data_length]
@@ -500,6 +510,7 @@ def parse_service_data_payload(payload: bytes) -> list[tuple[int, int]]:
     if not payload or payload[0] == 0:
         return []
     count = payload[0]
+    _require(payload, 1 + 5 * count, "SERVICE_DATA")
     result = []
     offset = 1
     for _ in range(count):

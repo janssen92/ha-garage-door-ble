@@ -18,14 +18,14 @@ Examples (Repo-Wurzel, nach `uv sync`; `uv run python -m garage_door_ble_cli`):
   uv run python -m garage_door_ble_cli scan
   GARAGE_PROXY_KEY=... uv run python -m garage_door_ble_cli --proxy <HOST> scan
 
-  uv run python -m garage_door_ble_cli register --address F1:26:AF:CC:41:86
+  uv run python -m garage_door_ble_cli register --address AA:BB:CC:DD:EE:01
 
-  uv run python -m garage_door_ble_cli exec --address F1:26:AF:CC:41:86 open
+  uv run python -m garage_door_ble_cli exec --address AA:BB:CC:DD:EE:01 open
 
-  uv run python -m garage_door_ble_cli menu-get --address F1:26:AF:CC:41:86 52
-  uv run python -m garage_door_ble_cli menu-set --address F1:26:AF:CC:41:86 52=1
+  uv run python -m garage_door_ble_cli menu-get --address AA:BB:CC:DD:EE:01 52
+  uv run python -m garage_door_ble_cli menu-set --address AA:BB:CC:DD:EE:01 52=1
 
-  uv run python -m garage_door_ble_cli view-log --address F1:26:AF:CC:41:86
+  uv run python -m garage_door_ble_cli view-log --address AA:BB:CC:DD:EE:01
 """
 
 import argparse

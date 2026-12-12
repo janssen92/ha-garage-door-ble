@@ -67,7 +67,7 @@ def test_from_scan_single_long_packet_with_class_hint_gives_position_and_serial(
     # product_class is known; status flags stay None (they're in the short packet).
     full = _make_full_payload(product_id=2, product_class=2, serial_no=302626026414510307)
     long_packet = full[6:23]  # combined data[8:25] - the 17-byte long packet
-    info = AdvertisementInfo.from_scan("F1:26:AF:CC:41:86", -59, [long_packet], product_class=2)
+    info = AdvertisementInfo.from_scan("AA:BB:CC:DD:EE:01", -59, [long_packet], product_class=2)
 
     assert info.serial_no == 302626026414510307
     assert info.opening_progress_percent == 40.0
@@ -83,7 +83,7 @@ def test_from_scan_single_long_packet_with_class_hint_gives_position_and_serial(
 def test_from_scan_single_long_packet_without_class_hint_gives_serial_only():
     full = _make_full_payload(product_id=2, product_class=2, serial_no=123456789)
     long_packet = full[6:23]
-    info = AdvertisementInfo.from_scan("F1:26:AF:CC:41:86", -59, [long_packet])
+    info = AdvertisementInfo.from_scan("AA:BB:CC:DD:EE:01", -59, [long_packet])
 
     assert info.serial_no == 123456789  # class-independent, from the trailing 8 bytes
     assert info.opening_progress_percent is None  # needs the class to interpret
@@ -123,7 +123,7 @@ def test_from_scan_uses_the_latest_version_of_each_packet():
 def test_from_scan_full_supramatic_payload():
     full = _make_full_payload(product_id=2, product_class=2)
     payloads = [full[:6], full[6:]]  # split arbitrarily into two "packets" like real scans
-    info = AdvertisementInfo.from_scan("F1:26:AF:CC:41:86", -55, payloads)
+    info = AdvertisementInfo.from_scan("AA:BB:CC:DD:EE:01", -55, payloads)
 
     assert info.parse_error is None
     assert info.product_class == 2

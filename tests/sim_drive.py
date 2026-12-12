@@ -35,7 +35,7 @@ from custom_components.garage_door_ble.drive_lib import protocol as p
 from custom_components.garage_door_ble.drive_lib.credentials import Credentials
 from custom_components.garage_door_ble.drive_lib.transport import BleTransport
 
-# Channels the SupraMatic 4 accepts; channel 6 makes it drop the link (live, 11.12.2026).
+# Channels the SupraMatic 4 accepts; channel 6 makes it drop the link (verified live).
 ACCEPTED_CHANNELS = frozenset(range(1, 6))
 _COMMAND_CHANNEL = {command_id: channel for channel, command_id in p.CHANNEL_COMMAND_ID.items()}
 # HCI 0x13 "remote user terminated connection" - assumed, the live reason was not recorded.

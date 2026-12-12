@@ -150,6 +150,31 @@ async def test_register_without_root_key_but_link_up():
     assert err.value.outcome_unknown
 
 
+async def test_register_with_a_truncated_root_key_is_outcome_unknown():
+    """The drive has registered us, but the key did not arrive in full: the user
+    must learn that the outcome is unclear (Bluetooth reset), not get a crash."""
+
+    async def respond(client, transport):
+        await asyncio.sleep(0.02)
+        transport.notify(make_encrypted_ack_frame(p.ENCRYPTED_ACK_COMPLETE))
+        await asyncio.sleep(0.02)
+        chal = client._last_signed.challenge
+        transport.notify(make_signed_notification_frame(chal, p.NOTIF_ROOT_KEY, struct.pack("<H", 42) + bytes(20)))
+
+    with pytest.raises(NoAcknowledgement, match="may have carried out") as err:
+        await _register(respond, answer_timeout=0.2)
+    assert err.value.outcome_unknown
+
+
+async def test_garbled_notification_does_not_escape_the_callback():
+    transport = FakeTransport()
+    async with DriveClient(transport) as client:
+        await _enable(client, transport)
+        chal = client._last_signed.challenge
+        transport.notify(make_signed_notification_frame(chal, p.NOTIF_PROPERTIES_LIST, bytes([3, 5])))
+        assert client._last_signed.challenge == chal  # dropped, the last good one stays
+
+
 async def test_nothing_is_sent_without_a_challenge():
     creds = Credentials(device_address="AA:BB:CC:DD:EE:FF", root_id=7, root_key=os.urandom(32))
     transport = FakeTransport()

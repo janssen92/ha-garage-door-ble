@@ -19,8 +19,7 @@ also shows up for other products): earlier revisions of this module described
 revisions of the *same* Supramatic Serie 4 device. That was wrong - they are
 two *different* ProductIDs (1 and 2) that merely share the same advertised
 product_name ("Supramatic Serie 4"). Our live-tested device is ProductClass=2/
-ProductID=2 (see F1:26:AF:CC:41:86 in the local reveng report) - that is the
-`SUPRAMATIC_E4_MENU_TABLE` alias below. ProductID=1 is a distinct, structurally
+ProductID=2 - that is the `SUPRAMATIC_E4_MENU_TABLE` alias below. ProductID=1 is a distinct, structurally
 similar but NOT interchangeable table (47 of 61 shared menu numbers have a
 different menu_group wire byte) - do not use it for a ProductID=2 device or
 vice versa. Only `menuconcept_sd2_00_aa.json`/`menuconcept_sd2_00_ai.json`
@@ -98,7 +97,7 @@ class DriveMenuTable:
 
 
 # --- Supramatic Serie 4, ProductID=2 ("Supramatic E4") ----------------------
-# Source: menuconcept_sm4_02_ai.json. Live read-verified (F1:26:AF:CC:41:86).
+# Source: menuconcept_sm4_02_ai.json. Live read-verified.
 _SM4_PRODUCT_ID_2_SETTINGS: Tuple[MenuSetting, ...] = (
     MenuSetting(1, 1, 'Torart', 'Door type', False, (MenuParameter(0, 'Sektionaltor', True), MenuParameter(1, 'Schwingtor', False), MenuParameter(2, 'Seiten-Sektionaltor', False), MenuParameter(3, 'Kipptor', False), MenuParameter(4, 'Decken-Gliedertor', False), MenuParameter(5, 'Canopy Tor', False))),
     MenuSetting(10, 2, 'Lernfahrten', 'Learning runs', True, (MenuParameter(-1, 'Folgeablauf', True),)),
@@ -510,7 +509,7 @@ DRIVE_MENU_TABLES: Tuple[DriveMenuTable, ...] = (
     DriveMenuTable(2, 49, "Supramatic 4 H4", ("EE003068-00.aa", "EE003070-00.aa"), _SUPRAMATIC_4_H4_SETTINGS),
 )
 
-# Backward-compat aliases - our one live-tested device (F1:26:AF:CC:41:86).
+# Backward-compat aliases - our one live-tested device.
 SUPRAMATIC_E4_MENU_TABLE: Tuple[MenuSetting, ...] = _SM4_PRODUCT_ID_2_SETTINGS
 
 
