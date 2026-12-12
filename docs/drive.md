@@ -1,0 +1,54 @@
+# How the drive behaves
+
+Findings from a SupraMatic 4 (product class 2, id 1) via an ESPHome Bluetooth proxy (ESP32-C6).
+Other drives with BlueSecur may differ — reports welcome.
+
+## Advertisement (no pairing needed)
+
+- The drive advertises its state as manufacturer data under the Bluetooth SIG company id 0x07B4 (1972).
+- Position in percent: closed = 0 %, ventilation position = 11 %, open = 100 %.
+- During a run the position comes live (e.g. 81 → 96 → 100 %) with `in_action=True`, afterwards `False`.
+- The light has **no state** in the advertisement (on and off are byte-identical).
+- Also advertised: whether an admin is paired, whether the pairing window is open, and a protection bit.
+
+## Channels (needs the door key from pairing)
+
+| Command | Channel | Result |
+|---|---|---|
+| Impulse | 1 | runs (opposite direction); during a run: stop |
+| Light | 2 | toggles the light |
+| Partial opening | 3 | ventilation position |
+| Open | 4 | runs up |
+| Close | 5 | runs down |
+| Ventilation | 6 | rejected: the drive disconnects, nothing moves |
+
+There are no channels above 6 in the protocol; the library refuses them.
+
+- **"Close" during the closing run stops the door.** So the integration never repeats a direction while the
+  door already runs that way (see the state model, `docs/adr/0003-…`).
+- "Open" while closing stops, it does not reverse. "Open" on an open door does nothing.
+- An impulse within the first ~2 s after "Close" was once swallowed (start-up phase).
+- A run takes over the light: it switches off after the afterglow time (menu 26, e.g. 60 s), whatever it was before.
+- A command over the Bluetooth proxy takes 2–4 s (connection set-up); the run starts right after.
+
+## Pairing
+
+- The QR code on the drive holds 29 (version 2) or 31 digits (version 3: version, product, serial number)
+  plus the drive's **public** RSA key in Base64. It is not a secret in the strict sense; the secret is the
+  door key the integration gets when pairing.
+- Pairing by QR code works **only once**. If an admin is already paired (for example the BlueSecur app),
+  the drive rejects a new registration right after the first packet, even when it reports the pairing
+  window as open. Only a **Bluetooth reset** frees it again.
+- The drive disconnects with reason `0x3b` in general (also when idle); it is not proof of wrong connection
+  parameters.
+
+### Bluetooth reset (removes all Bluetooth keys, hand transmitters stay)
+
+1. Hold PRG for 5 s until `00` lights up.
+2. Go with ▲ to menu `19`, press PRG once: `00` flashes.
+3. Go with ▲ to `02` (Bluetooth). **Not `04`** — that also deletes the hand transmitters — and not `01`.
+4. Hold PRG for 5 s: `02` flashes, then faster, then `19` lights up. Release.
+5. Go with ▼ to `00`, press PRG once.
+6. Press the Bluetooth button briefly if the Bluetooth symbol does not flash. Pairing mode lasts 5 minutes.
+
+Check your drive's manual before doing this; menu numbers may differ between drives.

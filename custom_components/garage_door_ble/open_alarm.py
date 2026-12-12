@@ -1,4 +1,4 @@
-"""Alarm "Tor offen" (#16): warning, alarm and repetition while a door stays open.
+"""Alarm "Tor offen": warning, alarm and repetition while a door stays open.
 
 A door up to the ventilation threshold is ventilating, not open: it only gets a
 single hint (if wanted). Above it the door is open and escalates: warning after

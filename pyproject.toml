@@ -37,7 +37,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-# Code aus den Forks (ADR 0001): Stilregeln der Quelle, nicht neu bewertet
+# Code from the78mole/hoermoles-ble: style rules of the source, not reassessed
 "custom_components/garage_door_ble/drive_lib/*" = ["ASYNC109", "B904", "B905", "RUF006", "SIM105"]
 "cli/*" = ["ASYNC109", "B904", "B905", "RUF006", "SIM105"]
 "tests/lib/*" = ["RUF006", "RUF043"]

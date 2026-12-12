@@ -1,4 +1,4 @@
-"""Alarm "Tor offen" (#16): the pure escalation, then the entities in HA."""
+"""Alarm "Tor offen": the pure escalation, then the entities in HA."""
 
 from __future__ import annotations
 

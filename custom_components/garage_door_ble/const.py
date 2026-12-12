@@ -24,7 +24,7 @@ STATUS_PACKET_TTL: Final = 30.0
 # changed within this many seconds.
 POSITION_SETTLE_TIME: Final = 10.0
 
-# Channel numbers, verified live on a SupraMatic 4 (docs/befunde.md).
+# Channel numbers, verified live on a SupraMatic 4 (docs/drive.md).
 # Channel 6 is rejected by that drive (it drops the link) and not used.
 CHANNEL_IMPULSE: Final = 1  # only used to stop a running door, see door.py
 CHANNEL_LIGHT: Final = 2  # toggles

@@ -1,46 +1,67 @@
-# hoermann-ha-integration
+# Garage Door BLE
 
-Home-Assistant-Integration für Hörmann-Garagentorantriebe mit BlueSecur-Bluetooth (SupraMatic Serie 4),
-installierbar über HACS aus diesem Repo (Ziel: Koppeln direkt in HA, Cover mit Richtungsbefehlen,
-Zusatzsensoren; aktuell: Sensoren aus dem Advertisement). Basiert auf `the78mole/hoermoles-ble` und `the78mole/hoermoles-ble-homeassistant` (MIT).
+🇩🇪 [Deutsch](README.de.md)
 
-Status: in Arbeit – siehe Issues (Spec: #2).
+Home Assistant integration for garage door drives with **Hörmann BlueSecur** Bluetooth
+(tested with SupraMatic 4): local, without the app and without a cloud.
 
-## Alarm „Tor offen“
+> This project is not affiliated with, endorsed by or connected to Hörmann.
+> Hörmann, BlueSecur and SupraMatic are trademarks of their respective owners and are used here only to
+> describe compatibility.
 
-Jedes Tor, auch ohne Koppeln, hat:
+## Features
 
-- Sensor **Stufe „Tor offen“**: `Zu` · `Lüften` · `Offen` · `Warnung` · `Alarm` (Attribute `since`, `acknowledged`)
-- Ereignis **Meldung „Tor offen“**: `ventilating` (Hinweis), `warning`, `alarm`, `repeat`, `acknowledged`, `cleared`
-- Knopf **Alarm quittieren**: keine Wiederholungen mehr, bis das Tor zu ist
-- Einstellungen am Gerät: Warnung nach (2 min), Alarm nach (5 min), Wiederholung (5 min, 0 = keine),
-  Lüften bis (15 %), Hinweis beim Lüften (an)
+Without pairing (from the drive's Bluetooth advertisement):
 
-Bis „Lüften bis“ gilt das Tor nicht als offen. Der Zeitlauf zählt ab dem Öffnen und übersteht einen Neustart.
+- Position, moving, pairing window, maintenance, vacation and emergency mode
+- **Open-door alarm** per door: hint while ventilating, warning after 2 min, alarm after 5 min, repeated every
+  5 min until acknowledged or closed. All adjustable per door, survives restarts.
 
-Benachrichtigungen schickt die Integration nicht selbst. Dafür gibt es den Blueprint
-[`blueprints/automation/garage_door_ble/tor_offen.yaml`](blueprints/automation/garage_door_ble/tor_offen.yaml)
-(HA-App und/oder Telegram, Knöpfe „Quittieren“ und bei gekoppeltem Tor „Schließen“ mit Rückmeldung).
-Import in HA: *Einstellungen → Automationen & Szenen → Blueprints → Blueprint importieren* mit dem Link zur Datei.
+After pairing (QR code of the drive, directly in the setup dialog):
 
-## Aufbau
+- Cover with open, close and stop. A state model makes sure that e.g. a second "close" does not stop the door
+  ([why](docs/adr/0003-eigenes-zustandsmodell-fuer-tor-und-licht.md)).
+- Ventilation position, light
+- Operating hours, door cycles, last event
 
-- `custom_components/garage_door_ble/` – HA-Integration (Domain `garage_door_ble`)
-  - `drive_lib/` – Protokoll, Krypto, BLE-Client (ohne HA-Abhängigkeit)
-- `cli/garage_door_ble_cli/` – CLI auf derselben Lib, über lokalen Adapter oder ESPHome-BT-Proxy (`--proxy`):
-  `PYTHONPATH=cli python -m garage_door_ble_cli --help`
-- `tests/{lib,cli,integration}` – Tests
-- `docs/` – Befunde (`befunde.md`), ADRs, `tools/koppeln.sh` – Koppeln per CLI (verdeckte QR-Eingabe)
+Notifications come from a blueprint: [`tor_offen.yaml`](blueprints/automation/garage_door_ble/tor_offen.yaml)
+(HA companion app and/or Telegram, with "acknowledge" and, if paired, "close" buttons and feedback).
 
-## Entwicklung
+## Requirements
 
-Python ≥ 3.14.2 (auf der VM im Docker `python:3.14-slim`, `--memory=1500m`):
+- Home Assistant 2026.10 or newer
+- Bluetooth in reach of the garage, best an **ESPHome Bluetooth proxy** (ESP32) in the garage.
+  Pairing and commands need an active connection (`bluetooth_proxy: active: true`).
+
+## Installation
+
+1. HACS → ⋮ → *Custom repositories* → `https://github.com/janssen92/ha-garage-door-ble`, type *Integration*.
+2. Install *Garage Door BLE*, restart Home Assistant.
+3. The drives show up under *Settings → Devices & services → Discovered*.
+
+## Pairing
+
+The drive accepts only **one** pairing by QR code. If the BlueSecur app is already paired, do a Bluetooth reset
+first (the setup dialog explains it, details in [docs/drive.md](docs/drive.md)). Then enter the text of the QR
+code on the drive within the 5-minute pairing window.
+
+## Development
+
+Python ≥ 3.14.2:
 
 ```
 uv sync
 uv run ruff check . && uv run ruff format --check .
-uv run pytest        # Abdeckung ≥ 80 %
+uv run pytest
 ```
 
-Herkunft: Import aus `janssen92/hoermann-door-driver-ble` @ `b061e1e` und
-`janssen92/hoermann-ble-homeassistant-integration` @ `e8187b2` (ADR 0001). Lizenz MIT, © Daniel Glaser.
+- `custom_components/garage_door_ble/`: the integration, with `drive_lib/` (protocol, crypto, BLE client, no HA)
+- `cli/garage_door_ble_cli/`: CLI on the same library, via a local adapter or an ESPHome proxy (`--proxy`)
+- `tests/`: tests, mostly against a simulated drive
+
+## Credits
+
+Protocol library and the first integration by Daniel Glaser
+([the78mole/hoermoles-ble](https://github.com/the78mole/hoermoles-ble),
+[the78mole/hoermoles-ble-homeassistant](https://github.com/the78mole/hoermoles-ble-homeassistant)), MIT.
+This project is MIT licensed as well, see [LICENSE](LICENSE).

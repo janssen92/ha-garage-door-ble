@@ -1,7 +1,7 @@
-"""Simulated Hoermann drive behind the GATT client - the main test seam (#10).
+"""Simulated drive behind the GATT client - the main test seam.
 
 Plays the drive's side of the protocol as observed live on a SupraMatic 4
-(docs/befunde.md): its own RSA key (so the QR texts match), a fresh
+(docs/drive.md): its own RSA key (so the QR texts match), a fresh
 challenge in every notification, registration (Encrypted-Ack, then the root key
 on REGISTER_ROOT), HMAC check of every signed command and a record of the
 channels it switched.
