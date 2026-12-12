@@ -31,4 +31,5 @@ def load_device_public_key(der_bytes: bytes) -> RSAPublicKey:
 
 
 def rsa_pkcs1v15_encrypt(pubkey: RSAPublicKey, data: bytes) -> bytes:
-    return pubkey.encrypt(data, padding.PKCS1v15())
+    # The drive only decrypts PKCS#1 v1.5 (see the module docstring); OAEP is not an option.
+    return pubkey.encrypt(data, padding.PKCS1v15())  # NOSONAR(python:S5542)

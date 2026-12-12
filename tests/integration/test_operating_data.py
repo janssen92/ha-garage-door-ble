@@ -143,16 +143,24 @@ async def test_a_background_read_does_not_wait_for_a_command(hass: HomeAssistant
 async def test_cancelling_the_reader_itself_is_no_busy_drive(controller: DriveController) -> None:
     hang, started = asyncio.Event(), asyncio.Event()
 
+    cancelled = asyncio.Event()
+
     async def slow_read(self, credentials, **kwargs):
         started.set()
-        await hang.wait()
+        try:
+            await hang.wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
 
     with patch.object(DriveClient, "read_service_data", slow_read):
         read = asyncio.create_task(controller.async_read_operating_data())
         await started.wait()
         read.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await read
+        async with asyncio.timeout(5):  # not only once the exchange times out by itself
+            with pytest.raises(asyncio.CancelledError):
+                await read
+    assert cancelled.is_set()  # the exchange with the drive stopped too, it does not hang on
 
 
 # -- in Home Assistant ----------------------------------------------------------
