@@ -24,6 +24,13 @@ STATUS_PACKET_TTL: Final = 30.0
 # changed within this many seconds.
 POSITION_SETTLE_TIME: Final = 10.0
 
+# The long packet (position, maintenance, serial) is a scan response: a passive
+# scanner does not get it from a resting drive. An active scan of this many
+# seconds asks for it - on the button, and once after setup while no position
+# is known, ACTIVE_SCAN_DELAY seconds later so the scanners can connect first.
+ACTIVE_SCAN_DURATION: Final = 10.0
+ACTIVE_SCAN_DELAY: Final = 60.0
+
 # Channel numbers, verified live on a SupraMatic 4 (docs/drive.md).
 # Channel 6 is rejected by that drive (it drops the link) and not used.
 CHANNEL_IMPULSE: Final = 1  # only used to stop a running door, see door.py

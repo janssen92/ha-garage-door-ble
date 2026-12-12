@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.event import async_call_later
 
-from .const import CONF_QR_PREFIX, CONF_ROOT_ID, CONF_ROOT_KEY
+from .const import ACTIVE_SCAN_DELAY, CONF_QR_PREFIX, CONF_ROOT_ID, CONF_ROOT_KEY
 from .controller import DriveController
 from .coordinator import DriveCoordinator
 from .door import Door
@@ -76,6 +78,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: DriveConfigEntry) -> boo
         entry.async_on_unload(async_watch_pairing_window(hass, entry, coordinator))
     else:
         async_forget_pairing_window(hass, entry)
+
+    @callback
+    def _ask_for_position(_now: datetime) -> None:
+        if coordinator.position is None:
+            entry.async_create_background_task(hass, coordinator.async_request_long_packet(), "active scan")
+
+    entry.async_on_unload(async_call_later(hass, ACTIVE_SCAN_DELAY, _ask_for_position))
     return True
 
 

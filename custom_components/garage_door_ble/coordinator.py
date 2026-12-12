@@ -19,6 +19,7 @@ from homeassistant.components.bluetooth import (
     BluetoothChange,
     BluetoothScanningMode,
     BluetoothServiceInfoBleak,
+    async_request_active_scan,
 )
 from homeassistant.components.bluetooth.passive_update_coordinator import PassiveBluetoothDataUpdateCoordinator
 from homeassistant.config_entries import ConfigEntry
@@ -27,6 +28,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.event import async_call_later
 
 from .const import (
+    ACTIVE_SCAN_DURATION,
     CONF_PRODUCT_CLASS,
     CONF_PRODUCT_ID,
     CONF_PRODUCT_NAME,
@@ -70,6 +72,13 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
     @property
     def position(self) -> float | None:
         return self.info.opening_progress_percent if self.info else None
+
+    async def async_request_long_packet(self) -> None:
+        """Run an active scan, so the drive answers with its long packet.
+
+        Bus-wide and shared: concurrent requests of several drives become one
+        scan. Returns when the scan window is over."""
+        await async_request_active_scan(self.hass, ACTIVE_SCAN_DURATION)
 
     @property
     def position_time(self) -> float:

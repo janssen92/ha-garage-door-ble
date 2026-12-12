@@ -89,6 +89,9 @@
       },
       "acknowledge_alarm": {
         "name": "Alarm „Tor offen“ quittieren"
+      },
+      "query_position": {
+        "name": "Position abfragen"
       }
     },
     "event": {
