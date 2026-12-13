@@ -4,21 +4,34 @@ import { describe, it } from "node:test";
 
 import {
   CARD_TYPE,
+  MAX_DOORS,
+  allCall,
   checkConfig,
   configForm,
   dashboardConfig,
+  doorClass,
+  doorState,
   doorView,
   escapeHtml,
   findDoors,
+  lookOf,
+  parseColor,
   renderCard,
   selectDoors,
+  serviceCall,
   shortName,
+  slotOf,
+  structureKey,
+  summary,
   texts,
 } from "../../custom_components/garage_door_ble/frontend/garage-door-ble-card.js";
+import { LIFT } from "../../custom_components/garage_door_ble/frontend/garage-door-art.js";
 
 /** @typedef {import("../../custom_components/garage_door_ble/frontend/garage-door-ble-card.js").RegistryEntity} RegistryEntity */
 /** @typedef {import("../../custom_components/garage_door_ble/frontend/garage-door-ble-card.js").Door} Door */
+/** @typedef {import("../../custom_components/garage_door_ble/frontend/garage-door-ble-card.js").DoorView} DoorView */
 /** @typedef {import("../../custom_components/garage_door_ble/frontend/garage-door-ble-card.js").EntityState} EntityState */
+/** @typedef {import("../../custom_components/garage_door_ble/frontend/garage-door-ble-card.js").CardModel} CardModel */
 
 /**
  * @param {string} entityId
@@ -38,10 +51,11 @@ const ENTITIES = Object.fromEntries([
   entity("binary_sensor.tor_1_fahrt", "d1", "moving"),
   entity("sensor.tor_1_stufe", "d1", "open_level"),
   entity("button.tor_1_quittieren", "d1", "acknowledge_alarm"),
+  entity("button.tor_1_lueften", "d1", "ventilation"),
   entity("number.tor_1_warnung", "d1", "warning_after"),
   entity("number.tor_1_alarm", "d1", "alarm_after"),
   entity("sensor.tor_1_zyklen", "d1", "cycles"),
-  entity("button.tor_1_lueften", "d1", "ventilation"),
+  entity("sensor.tor_1_unbekannt", "d1", "something_else"),
   entity("sensor.tor_10_position", "d10", "position"),
   entity("sensor.tor_2_position", "d2", "position"),
   entity("sensor.tor_2_stufe", "d2", "open_level"),
@@ -63,6 +77,46 @@ const DEVICES = {
  */
 const s = (state, attributes = {}) => ({ state, attributes });
 
+const NOW = Date.parse("2026-12-13T12:00:00Z");
+const en = texts("en");
+const de = texts("de-DE");
+
+/**
+ * A door the card can work with: paired, closed, all entities there.
+ * @param {Partial<DoorView>} [changes]
+ * @returns {DoorView}
+ */
+function view(changes = {}) {
+  return {
+    name: "Tor 1",
+    paired: true,
+    reachable: true,
+    position: 0,
+    moving: false,
+    direction: null,
+    light: "off",
+    level: "closed",
+    since: null,
+    acknowledged: false,
+    cover: "cover.t1",
+    lightEntity: "light.t1",
+    ventilation: "button.t1_air",
+    acknowledge: "button.t1_ack",
+    moreInfo: "cover.t1",
+    ...changes,
+  };
+}
+
+/**
+ * The doors of the fixture, in order.
+ * @returns {[Door, Door, Door]}
+ */
+function fixtureDoors() {
+  const [a, b, c] = findDoors(ENTITIES, DEVICES);
+  if (!a || !b || !c) throw new Error("the fixture has three doors");
+  return [a, b, c];
+}
+
 describe("findDoors", () => {
   const doors = findDoors(ENTITIES, DEVICES);
 
@@ -81,6 +135,7 @@ describe("findDoors", () => {
       moving: "binary_sensor.tor_1_fahrt",
       open_level: "sensor.tor_1_stufe",
       acknowledge_alarm: "button.tor_1_quittieren",
+      ventilation: "button.tor_1_lueften",
       warning_after: "number.tor_1_warnung",
       alarm_after: "number.tor_1_alarm",
       cycles: "sensor.tor_1_zyklen",
@@ -95,12 +150,13 @@ describe("findDoors", () => {
 
 describe("selectDoors", () => {
   /** @type {Door[]} */
-  const doors = ["a", "b", "c", "d", "e", "f"].map((id) => ({ deviceId: id, name: id, entities: {} }));
+  const doors = ["a", "b", "c", "d", "e", "f", "g"].map((id) => ({ deviceId: id, name: id, entities: {} }));
 
-  it("takes the first five without configuration", () => {
+  it("takes the first six without configuration", () => {
+    assert.equal(MAX_DOORS, 6);
     assert.deepEqual(
       selectDoors(doors, undefined).map((door) => door.deviceId),
-      ["a", "b", "c", "d", "e"],
+      ["a", "b", "c", "d", "e", "f"],
     );
   });
 
@@ -113,56 +169,74 @@ describe("selectDoors", () => {
 });
 
 describe("doorView", () => {
-  const [door1, door2] = findDoors(ENTITIES, DEVICES);
-  assert.ok(door1 && door2);
+  const [door1, door2] = fixtureDoors();
 
-  /** @type {[string, Record<string, EntityState>, string, number | null][]} */
+  /** @type {[string, Record<string, EntityState>, number | null, "up" | "down" | null, boolean][]} */
   const cases = [
-    ["closed by position", { "cover.tor_1": s("closed", { current_position: 0 }) }, "closed", 0],
-    ["open", { "cover.tor_1": s("open", { current_position: 100 }) }, "open", 100],
-    ["opening", { "cover.tor_1": s("opening", { current_position: 40 }) }, "opening", 40],
-    ["closing", { "cover.tor_1": s("closing", { current_position: 40 }) }, "closing", 40],
+    ["closed by position", { "cover.tor_1": s("closed", { current_position: 0 }) }, 0, null, false],
+    ["open", { "cover.tor_1": s("open", { current_position: 100 }) }, 100, null, false],
+    ["opening", { "cover.tor_1": s("opening", { current_position: 40 }) }, 40, "up", true],
+    ["closing", { "cover.tor_1": s("closing", { current_position: 40 }) }, 40, "down", true],
     [
       "moving, direction unknown",
       { "cover.tor_1": s("open", { current_position: 40 }), "binary_sensor.tor_1_fahrt": s("on") },
-      "moving",
       40,
+      null,
+      true,
     ],
-    [
-      "ventilating",
-      { "cover.tor_1": s("open", { current_position: 11 }), "sensor.tor_1_stufe": s("ventilating") },
-      "ventilating",
-      11,
-    ],
-    ["position from the sensor", { "cover.tor_1": s("unknown"), "sensor.tor_1_position": s("55") }, "open", 55],
-    ["closed by state without position", { "cover.tor_1": s("closed") }, "closed", null],
-    ["nothing known", { "cover.tor_1": s("unknown"), "sensor.tor_1_position": s("unknown") }, "unknown", null],
-    ["empty position", { "sensor.tor_1_position": s("") }, "unknown", null],
+    ["position from the sensor", { "cover.tor_1": s("unknown"), "sensor.tor_1_position": s("55") }, 55, null, false],
+    ["closed by state without position", { "cover.tor_1": s("closed") }, 0, null, false],
+    ["nothing known", { "cover.tor_1": s("unknown"), "sensor.tor_1_position": s("unknown") }, null, null, false],
+    ["an empty position", { "sensor.tor_1_position": s("") }, null, null, false],
+    ["a broken position", { "cover.tor_1": s("open", { current_position: Number.NaN }) }, null, null, false],
   ];
-  for (const [name, states, symbol, position] of cases) {
-    it(`shows ${name}`, () => {
-      const view = doorView(door1, states);
-      assert.equal(view.symbol, symbol);
-      assert.equal(view.position, position);
+  for (const [name, states, position, direction, moving] of cases) {
+    it(`reads ${name}`, () => {
+      const result = doorView(door1, states);
+      assert.deepEqual([result.position, result.direction, result.moving], [position, direction, moving]);
     });
   }
 
-  it("offers to acknowledge a warning or an alarm, nothing else", () => {
-    for (const [level, offered] of /** @type {const} */ ([
-      ["warning", true],
-      ["alarm", true],
-      ["open", false],
-      ["closed", false],
-      ["unknown", false],
-    ])) {
-      const view = doorView(door1, { "sensor.tor_1_stufe": s(level) });
-      assert.equal(view.acknowledge, offered ? "button.tor_1_quittieren" : null, level);
-    }
+  it("offers the controls of a paired door only", () => {
+    const states = {
+      "cover.tor_1": s("closed"),
+      "light.tor_1_licht": s("on"),
+      "button.tor_1_lueften": s("unknown"),
+      "button.tor_1_quittieren": s("unknown"),
+    };
+    const paired = doorView(door1, states);
+    assert.deepEqual(
+      [paired.paired, paired.cover, paired.lightEntity, paired.ventilation, paired.acknowledge],
+      [true, "cover.tor_1", "light.tor_1_licht", "button.tor_1_lueften", "button.tor_1_quittieren"],
+    );
+    const unreachable = doorView(door1, { ...states, "cover.tor_1": s("unavailable") });
+    assert.deepEqual(
+      [unreachable.paired, unreachable.reachable, unreachable.cover, unreachable.lightEntity, unreachable.ventilation],
+      [true, false, null, null, null],
+    );
+    const { "cover.tor_1": _, ...sensorsOnly } = states;
+    const unpaired = doorView(door1, sensorsOnly);
+    assert.deepEqual([unpaired.paired, unpaired.reachable, unpaired.cover], [false, false, null]);
+    const noLight = doorView(door1, { ...states, "light.tor_1_licht": s("unavailable") });
+    assert.equal(noLight.lightEntity, null);
   });
 
-  it("does not offer an unavailable acknowledge button", () => {
-    const states = { "sensor.tor_1_stufe": s("alarm"), "button.tor_1_quittieren": s("unavailable") };
-    assert.equal(doorView(door1, states).acknowledge, null);
+  it("can acknowledge without a paired door, but not with an unavailable button", () => {
+    assert.equal(doorView(door1, { "button.tor_1_quittieren": s("unknown") }).acknowledge, "button.tor_1_quittieren");
+    assert.equal(doorView(door1, { "button.tor_1_quittieren": s("unavailable") }).acknowledge, null);
+    assert.equal(doorView(door2, {}).acknowledge, null);
+  });
+
+  it("reads the open level with its time and acknowledgement", () => {
+    const states = { "sensor.tor_1_stufe": s("alarm", { since: "2026-12-13T11:55:00Z", acknowledged: true }) };
+    const result = doorView(door1, states);
+    assert.deepEqual(
+      [result.level, result.since, result.acknowledged],
+      ["alarm", NOW - 5 * 60000, true],
+    );
+    const odd = doorView(door1, { "sensor.tor_1_stufe": s("unknown", { since: "nonsense", acknowledged: "yes" }) });
+    assert.deepEqual([odd.level, odd.since, odd.acknowledged], [null, null, false]);
+    assert.equal(doorView(door1, { "sensor.tor_1_stufe": s("open", { since: 5 }) }).since, null);
   });
 
   it("knows the light only when it has a state", () => {
@@ -172,70 +246,431 @@ describe("doorView", () => {
   });
 
   it("opens the position on click for a sensors-only door", () => {
-    const view = doorView(door2, { "sensor.tor_2_position": s("0"), "sensor.tor_2_stufe": s("closed") });
-    assert.equal(view.moreInfo, "sensor.tor_2_position");
-    assert.equal(view.level, "closed");
+    assert.equal(doorView(door2, {}).moreInfo, "sensor.tor_2_position");
     assert.equal(doorView(door1, {}).moreInfo, "cover.tor_1");
+    assert.equal(doorView({ deviceId: "x", name: "x", entities: {} }, {}).moreInfo, null);
+  });
+});
+
+describe("doorState", () => {
+  /**
+   * @param {Partial<DoorView>} changes
+   * @param {import("../../custom_components/garage_door_ble/frontend/garage-door-ble-card.js").Texts} [t]
+   */
+  const state = (changes, t = de) => doorState(view(changes), t, NOW);
+
+  /** @type {[string, Partial<DoorView>, string, string, [string, string]][]} */
+  const cases = [
+    ["closed", {}, "closed", "Zu", ["", ""]],
+    ["open", { position: 100, level: "open" }, "open", "Offen", ["", ""]],
+    ["stopped half way", { position: 41.4, level: "open" }, "open", "41 %", ["angehalten", ""]],
+    ["opening", { position: 30, moving: true, direction: "up" }, "moving", "30 %", ["öffnet …", ""]],
+    ["closing", { position: 100, moving: true, direction: "down" }, "moving", "100 %", ["schließt …", ""]],
+    ["moving somewhere", { position: 0, moving: true }, "moving", "0 %", ["fährt …", ""]],
+    ["ventilating", { position: 11, level: "ventilating" }, "ventilating", "Lüften", ["11 %", ""]],
+    [
+      "a warning",
+      { position: 100, level: "warning", since: NOW - 125000 },
+      "warning",
+      "Offen",
+      ["Warnung", "seit 2 min"],
+    ],
+    ["an alarm of unknown age", { position: 100, level: "alarm" }, "alarm", "Offen", ["Alarm", ""]],
+    ["an alarm from the future", { position: 100, level: "alarm", since: NOW + 60000 }, "alarm", "Offen", ["Alarm", "seit 0 min"]],
+    ["an acknowledged alarm", { position: 100, level: "alarm", acknowledged: true }, "open", "Offen", ["quittiert", ""]],
+    ["nothing known", { position: null, level: null }, "unknown", "–", ["", ""]],
+    ["an unpaired door", { paired: false, reachable: false, cover: null, position: null }, "unknown", "–", ["nicht gekoppelt", ""]],
+    ["an unreachable door", { reachable: false, cover: null, position: null }, "unknown", "–", ["nicht erreichbar", ""]],
+    [
+      "an alarm while moving",
+      { position: 60, level: "alarm", moving: true, direction: "down" },
+      "moving",
+      "60 %",
+      ["schließt …", "Alarm"],
+    ],
+    [
+      "an acknowledged alarm while moving",
+      { position: 60, level: "alarm", acknowledged: true, moving: true, direction: "down" },
+      "moving",
+      "60 %",
+      ["schließt …", ""],
+    ],
+    ["ventilating, position unknown", { position: null, level: "ventilating" }, "ventilating", "–", ["", ""]],
+  ];
+  for (const [name, changes, cls, big, small] of cases) {
+    it(`shows ${name}`, () => {
+      const result = state(changes);
+      assert.deepEqual([result.cls, result.big, result.small], [cls, big, small]);
+    });
+  }
+
+  it("lifts the leaf with the position", () => {
+    assert.equal(state({}).lift, 0);
+    assert.equal(state({ position: 50 }).lift, LIFT / 2);
+    assert.equal(state({ position: null }).lift, 0);
+  });
+
+  it("shows the direction only while moving", () => {
+    assert.equal(state({ moving: true, direction: "up" }).direction, "up");
+    assert.equal(state({ moving: true }).direction, "");
+    assert.equal(state({ direction: "down" }).direction, "");
+  });
+
+  it("offers each button only where it would do something", () => {
+    /** @param {Partial<DoorView>} changes */
+    const buttons = (changes) => {
+      const r = state(changes);
+      return [r.canOpen, r.canVentilate, r.canClose, r.canStop, r.canLight, r.canAcknowledge];
+    };
+    assert.deepEqual(buttons({}), [true, true, false, false, true, false]);
+    assert.deepEqual(buttons({ position: 100, level: "open" }), [false, true, true, false, true, false]);
+    assert.deepEqual(buttons({ position: 11, level: "ventilating" }), [true, false, true, false, true, false]);
+    assert.deepEqual(buttons({ position: 12, level: "ventilating" }), [true, false, true, false, true, false]);
+    // Below the ventilation position the door is "ventilating" too, but airing still raises it there.
+    assert.deepEqual(buttons({ position: 5, level: "ventilating" }), [true, true, true, false, true, false]);
+    assert.deepEqual(buttons({ position: null }), [true, true, true, false, true, false]);
+    assert.deepEqual(buttons({ moving: true }), [false, false, false, true, true, false]);
+    assert.deepEqual(buttons({ position: 100, level: "alarm" }), [false, true, true, false, true, true]);
+    assert.deepEqual(buttons({ position: 100, level: "alarm", acknowledged: true }), [false, true, true, false, true, false]);
+    assert.deepEqual(buttons({ position: 100, level: "alarm", acknowledge: null }), [false, true, true, false, true, false]);
+    assert.deepEqual(
+      buttons({ paired: false, cover: null, lightEntity: null, ventilation: null }),
+      [false, false, false, false, false, false],
+    );
+    assert.deepEqual(buttons({ ventilation: null }), [true, false, false, false, true, false]);
+  });
+
+  it("knows the light", () => {
+    assert.equal(state({ light: "on" }).light, true);
+    assert.equal(state({ light: null }).light, false);
+  });
+
+  it("speaks English too", () => {
+    assert.deepEqual(state({ position: 100, level: "warning", since: NOW - 60000 }, en).small, ["Warning", "for 1 min"]);
+    assert.equal(state({ moving: true, direction: "up" }, en).small[0], "opening …");
+  });
+});
+
+describe("doorClass", () => {
+  it("puts the state, the direction, the light and the stop on the drawing", () => {
+    assert.equal(doorClass(doorState(view(), de, NOW)), "door closed");
+    assert.equal(
+      doorClass(doorState(view({ moving: true, direction: "down", light: "on" }), de, NOW)),
+      "door moving down lit stoppable",
+    );
+  });
+});
+
+describe("serviceCall", () => {
+  it("calls the right service for each button", () => {
+    const closed = view();
+    assert.deepEqual(serviceCall(closed, "open", NOW), {
+      domain: "cover",
+      service: "open_cover",
+      data: { entity_id: "cover.t1" },
+    });
+    assert.deepEqual(serviceCall(closed, "ventilate", NOW), {
+      domain: "button",
+      service: "press",
+      data: { entity_id: "button.t1_air" },
+    });
+    assert.deepEqual(serviceCall(closed, "light", NOW), {
+      domain: "light",
+      service: "toggle",
+      data: { entity_id: "light.t1" },
+    });
+    assert.deepEqual(serviceCall(view({ position: 100 }), "close", NOW)?.service, "close_cover");
+    assert.deepEqual(serviceCall(view({ moving: true }), "stop", NOW)?.service, "stop_cover");
+    assert.deepEqual(serviceCall(view({ position: 100, level: "alarm" }), "acknowledge", NOW), {
+      domain: "button",
+      service: "press",
+      data: { entity_id: "button.t1_ack" },
+    });
+  });
+
+  it("calls nothing for a button that does nothing", () => {
+    assert.equal(serviceCall(view(), "close", NOW), null);
+    assert.equal(serviceCall(view(), "stop", NOW), null);
+    assert.equal(serviceCall(view({ moving: true }), "open", NOW), null);
+    assert.equal(serviceCall(view(), "acknowledge", NOW), null);
+  });
+});
+
+describe("allCall", () => {
+  const views = [
+    view({ cover: "cover.a", position: 0 }),
+    view({ cover: "cover.b", position: 100, level: "alarm", acknowledge: "button.b_ack" }),
+    view({ cover: "cover.c", position: 40, level: "open" }),
+  ];
+
+  it("concerns exactly the doors that need it", () => {
+    assert.deepEqual(allCall(views, "open", NOW), {
+      domain: "cover",
+      service: "open_cover",
+      data: { entity_id: ["cover.a", "cover.c"] },
+    });
+    assert.deepEqual(allCall(views, "close", NOW)?.data.entity_id, ["cover.b", "cover.c"]);
+    assert.deepEqual(allCall(views, "acknowledge", NOW)?.data.entity_id, ["button.b_ack"]);
+  });
+
+  it("is nothing when it concerns no door", () => {
+    assert.equal(allCall(views, "stop", NOW), null);
+    assert.equal(allCall([], "open", NOW), null);
+  });
+});
+
+describe("summary", () => {
+  it("names alarms and warnings first", () => {
+    const views = [
+      view({ position: 100, level: "alarm" }),
+      view({ position: 100, level: "warning" }),
+      view({ position: 100, level: "warning" }),
+    ];
+    assert.deepEqual(summary(views, de, NOW), { cls: "alarm", text: "1 Alarm · 2 Warnungen" });
+    assert.deepEqual(summary(views.slice(1, 2), de, NOW), { cls: "warning", text: "1 Warnung" });
+    assert.deepEqual(summary(views, en, NOW), { cls: "alarm", text: "1 alarm · 2 warnings" });
+    assert.deepEqual(summary(views.slice(0, 1), en, NOW).text, "1 alarm");
+    assert.deepEqual(summary([views[0], views[0]].flatMap((v) => v ?? []), en, NOW).text, "2 alarms");
+    assert.deepEqual(summary(views.slice(1, 2), en, NOW).text, "1 warning");
+  });
+
+  it("keeps an alarm while the door moves, but not an acknowledged one", () => {
+    const moving = view({ position: 60, level: "alarm", moving: true });
+    assert.deepEqual(summary([moving], de, NOW), { cls: "alarm", text: "1 Alarm" });
+    assert.deepEqual(summary([{ ...moving, acknowledged: true }], de, NOW), { cls: "", text: "1 fährt" });
+  });
+
+  it("then what moves, then what is open", () => {
+    assert.deepEqual(summary([view({ moving: true }), view({ moving: true })], de, NOW).text, "2 fahren");
+    assert.deepEqual(summary([view({ moving: true })], de, NOW).text, "1 fährt");
+    assert.deepEqual(summary([view({ moving: true })], en, NOW).text, "1 moving");
+    assert.deepEqual(
+      summary([view({ position: 100, level: "open" }), view({ position: 11, level: "ventilating" })], de, NOW),
+      { cls: "", text: "2 offen" },
+    );
+    assert.deepEqual(summary([view({ position: 100 })], en, NOW).text, "1 open");
+    assert.deepEqual(summary([view(), view()], de, NOW).text, "Alle zu");
+  });
+
+  it("does not call unknown doors closed", () => {
+    const unknown = view({ position: null, level: null });
+    assert.deepEqual(summary([view(), unknown, unknown], de, NOW), { cls: "", text: "2 unbekannt" });
+    assert.deepEqual(summary([unknown], en, NOW).text, "1 unknown");
+    assert.deepEqual(summary([view({ position: 100 }), unknown], de, NOW).text, "1 offen");
+  });
+});
+
+describe("parseColor", () => {
+  it("takes a hex colour from YAML and an RGB list from the editor", () => {
+    assert.equal(parseColor("#8C4A3C", "x"), "#8c4a3c");
+    assert.equal(parseColor([140, 74, 6], "x"), "#8c4a06");
+  });
+
+  for (const bad of ["red", "#fff", [1, 2], [1, 2, 300], [1, 2, 1.5], 5, null]) {
+    it(`rejects ${JSON.stringify(bad)}`, () => assert.throws(() => parseColor(bad, "wall_color"), /wall_color/));
+  }
+});
+
+describe("checkConfig", () => {
+  it("accepts a minimal and a full configuration", () => {
+    assert.deepEqual(checkConfig({ type: "x" }), { type: "x" });
+    const full = {
+      type: "x",
+      title: "Garage",
+      devices: ["a"],
+      wall: "wood",
+      wall_color: [1, 2, 3],
+      top_color: "#ffffff",
+      floor_color: "#000000",
+      door_color: "#123456",
+      door_style: "cassette",
+      door_1: { content: "junk", color: "#ff0000" },
+      door_6: { content: "bikes" },
+    };
+    assert.deepEqual(checkConfig(full), full);
+  });
+
+  for (const bad of [
+    null,
+    "x",
+    {},
+    { type: "x", devices: "a" },
+    { type: "x", devices: [1] },
+    { type: "x", title: 5 },
+    { type: "x", wall: "glass" },
+    { type: "x", door_style: "roller" },
+    { type: "x", top_color: "white" },
+    { type: "x", door_2: "car" },
+    { type: "x", door_2: null },
+    { type: "x", door_2: { content: "boat" } },
+    { type: "x", door_2: { color: "blue" } },
+  ]) {
+    it(`rejects ${JSON.stringify(bad)}`, () => assert.throws(() => checkConfig(bad)));
+  }
+
+  it("rejects more than six devices", () => {
+    assert.throws(() => checkConfig({ type: "x", devices: ["1", "2", "3", "4", "5", "6", "7"] }), /at most 6/);
+  });
+});
+
+describe("lookOf and slotOf", () => {
+  it("fill in defaults", () => {
+    assert.deepEqual(lookOf({ type: "x" }), {
+      wall: "brick",
+      wallColor: "#8c4a3c",
+      topColor: "#c9c9c4",
+      floorColor: "#4a4f55",
+      doorColor: "#3a4048",
+      doorStyle: "sectional",
+    });
+    assert.deepEqual(slotOf({ type: "x" }, 0), { content: "none", color: "#b8bcc2" });
+  });
+
+  it("take what is configured", () => {
+    const config = checkConfig({
+      type: "x",
+      wall: "plaster",
+      wall_color: "#010203",
+      top_color: [255, 0, 0],
+      floor_color: "#00ff00",
+      door_color: "#0000ff",
+      door_style: "ribbed",
+      door_2: { content: "retro", color: [0, 0, 0] },
+    });
+    assert.deepEqual(lookOf(config), {
+      wall: "plaster",
+      wallColor: "#010203",
+      topColor: "#ff0000",
+      floorColor: "#00ff00",
+      doorColor: "#0000ff",
+      doorStyle: "ribbed",
+    });
+    assert.deepEqual(slotOf(config, 1), { content: "retro", color: "#000000" });
+    assert.equal(lookOf(checkConfig({ type: "x", wall: "wood" })).wallColor, "#7a5a3a");
   });
 });
 
 describe("renderCard", () => {
-  const en = texts("en");
-
-  it("escapes names and shows level, light and acknowledge", () => {
-    const html = renderCard(
-      [
-        {
-          name: "<Tor & 1>",
-          symbol: "open",
-          position: 99.6,
-          light: "on",
-          level: "alarm",
-          acknowledge: "button.ack",
-          moreInfo: "sensor.p",
-        },
-      ],
-      en,
-    );
-    assert.match(html, /&#60;Tor &#38; 1&#62;/);
-    assert.doesNotMatch(html, /<Tor/);
-    assert.match(html, /Open · 100 %/);
-    assert.match(html, />Alarm</);
-    assert.match(html, /mdi:lightbulb-on/);
-    assert.match(html, /data-acknowledge="button.ack"/);
-    assert.doesNotMatch(html, /href=/);
+  /** @param {Partial<CardModel>} changes @returns {CardModel} */
+  const model = (changes) => ({
+    views: [view()],
+    config: { type: "x" },
+    narrow: false,
+    night: false,
+    t: de,
+    now: NOW,
+    ...changes,
   });
 
-  it("leaves out what is not there", () => {
-    const html = renderCard(
-      [
-        {
-          name: "Tor",
-          symbol: "unknown",
-          position: null,
-          light: null,
-          level: null,
-          acknowledge: null,
-          moreInfo: null,
-        },
-      ],
-      texts("de-DE"),
+  it("escapes names and the title", () => {
+    const html = renderCard(model({ views: [view({ name: "<Tor & 1>" })], config: { type: "x", title: "<b>" } }));
+    assert.match(html, /&#60;Tor &#38; 1&#62;/);
+    assert.doesNotMatch(html, /<Tor|<b>/);
+  });
+
+  it("draws one door and one tile per door, in rows", () => {
+    const views = Array.from({ length: 4 }, (_, i) => view({ name: `Tor ${i + 1}` }));
+    const wide = renderCard(model({ views }));
+    assert.equal(wide.match(/<svg/g)?.length, 1);
+    assert.equal(wide.match(/class="tile /g)?.length, 4);
+    assert.equal(wide.match(/<g class="door /g)?.length, 4);
+    const narrow = renderCard(model({ views, narrow: true }));
+    assert.equal(narrow.match(/<svg/g)?.length, 2);
+    assert.match(narrow, /class="group" style="width:100%"/);
+  });
+
+  it("makes a short last row narrower, so all doors are the same size", () => {
+    const views = Array.from({ length: 5 }, () => view());
+    const html = renderCard(model({ views, narrow: true }));
+    assert.match(html, /style="width:100%"/);
+    assert.match(html, /style="width:67\.\d+%"/);
+  });
+
+  it("puts the state on each door", () => {
+    const html = renderCard(model({ views: [view({ position: 50, moving: true, direction: "up" })] }));
+    assert.match(html, new RegExp(`<g class="door moving up stoppable" data-i="0" style="--lift:${LIFT / 2}"`));
+    assert.match(html, /class="btns cmd" hidden/);
+    assert.match(html, /class="btns stopbtn">/);
+  });
+
+  it("disables what does nothing and hides acknowledge until needed", () => {
+    const html = renderCard(model({}));
+    assert.match(html, /data-c="close" title="Zu" disabled/);
+    assert.match(html, /data-all="close" disabled/);
+    assert.match(html, /data-all="acknowledge" hidden/);
+    assert.match(html, /class="btns ackbtn" hidden/);
+    const alarm = renderCard(model({ views: [view({ position: 100, level: "alarm" })] }));
+    assert.match(alarm, /data-all="acknowledge">/);
+    assert.match(alarm, /class="btns ackbtn">/);
+  });
+
+  it("shows the light and the night", () => {
+    assert.match(renderCard(model({ views: [view({ light: "on" })] })), /class="light on"/);
+    assert.match(renderCard(model({ views: [view({ lightEntity: null })] })), /data-c="light" title="Licht" disabled/);
+    assert.match(renderCard(model({ night: true })), /class="wrap night"/);
+    assert.match(renderCard(model({})), /<h2>Garage<\/h2>/);
+  });
+
+  it("says so when there are no doors", () => {
+    assert.match(renderCard(model({ views: [], t: en })), /No garage doors/);
+  });
+});
+
+describe("structureKey", () => {
+  const base = { views: [view()], config: { type: "x" }, narrow: false, night: false, t: de, now: NOW };
+
+  it("stays the same when only the state changes", () => {
+    assert.equal(
+      structureKey(base),
+      structureKey({ ...base, views: [view({ position: 50, light: "on" })], night: true, now: NOW + 1 }),
     );
-    assert.match(html, />Unbekannt</);
-    assert.doesNotMatch(html, /class="(level|light|ack)"/);
-    assert.match(html, /disabled/);
+  });
+
+  it("changes with the doors, the configuration, the width and the language", () => {
+    const key = structureKey(base);
+    assert.notEqual(key, structureKey({ ...base, views: [view({ name: "x" })] }));
+    assert.notEqual(key, structureKey({ ...base, config: { type: "x", wall: "wood" } }));
+    assert.notEqual(key, structureKey({ ...base, narrow: true }));
+    assert.notEqual(key, structureKey({ ...base, t: en }));
+  });
+});
+
+describe("dashboardConfig", () => {
+  const [first] = fixtureDoors();
+
+  it("puts six doors per card with a logbook, and settings per door in a second tab", () => {
+    /** @type {Door[]} */
+    const others = Array.from({ length: 6 }, (_, i) => ({ deviceId: `e${i}`, name: `Tor ${i}`, entities: {} }));
+    const config = dashboardConfig([first, ...others], texts("de"));
+    assert.equal(config.title, "Garage");
+    assert.deepEqual(
+      config.views.map((v) => v["title"]),
+      ["Tore", "Einstellungen"],
+    );
+    assert.deepEqual(config.views[0]?.["cards"], [
+      { type: `custom:${CARD_TYPE}`, devices: ["d1", "e0", "e1", "e2", "e3", "e4"] },
+      { type: `custom:${CARD_TYPE}`, devices: ["e5"] },
+      {
+        type: "logbook",
+        title: "Ereignisse",
+        hours_to_show: 48,
+        target: { entity_id: ["cover.tor_1", "sensor.tor_1_stufe", "light.tor_1_licht"] },
+      },
+    ]);
+    assert.deepEqual(config.views[1]?.["cards"], [
+      { type: "entities", title: "Tor 1: Tor-offen-Alarm", entities: ["number.tor_1_warnung", "number.tor_1_alarm"] },
+      { type: "entities", title: "Tor 1: Betriebsdaten", entities: ["sensor.tor_1_zyklen"] },
+    ]);
   });
 
   it("drops the door's name from the row names", () => {
-    const [door] = findDoors(ENTITIES, DEVICES);
-    assert.ok(door);
     /** @type {Record<string, EntityState>} */
     const states = {
-      "number.tor_1_warnung": { state: "2", attributes: { friendly_name: "Tor 1 Warnung nach" } },
-      "number.tor_1_alarm": { state: "5", attributes: { friendly_name: "Alarm nach" } },
+      "number.tor_1_warnung": s("2", { friendly_name: "Tor 1 Warnung nach" }),
+      "number.tor_1_alarm": s("5", { friendly_name: "Alarm nach" }),
     };
-    const cards = dashboardConfig([door], texts("de"), states).views[0]?.["cards"];
-    assert.deepEqual(/** @type {unknown[]} */ (cards)[1], {
+    const cards = dashboardConfig([first], texts("de"), states).views[1]?.["cards"];
+    assert.deepEqual(/** @type {unknown[]} */ (cards)[0], {
       type: "entities",
       title: "Tor 1: Tor-offen-Alarm",
       entities: [{ entity: "number.tor_1_warnung", name: "Warnung nach" }, "number.tor_1_alarm"],
@@ -243,47 +678,7 @@ describe("renderCard", () => {
   });
 
   it("says so when there are no doors", () => {
-    assert.match(renderCard([], en), /No garage doors/);
-  });
-});
-
-describe("checkConfig", () => {
-  it("accepts no devices or a list of up to five", () => {
-    assert.deepEqual(checkConfig({ type: "x" }), { type: "x" });
-    assert.deepEqual(checkConfig({ type: "x", devices: ["a"] }), { type: "x", devices: ["a"] });
-  });
-
-  for (const bad of [null, "x", {}, { type: "x", devices: "a" }, { type: "x", devices: [1] }]) {
-    it(`rejects ${JSON.stringify(bad)}`, () => assert.throws(() => checkConfig(bad)));
-  }
-
-  it("rejects more than five devices", () => {
-    assert.throws(() => checkConfig({ type: "x", devices: ["1", "2", "3", "4", "5", "6"] }), /at most 5/);
-  });
-});
-
-describe("dashboardConfig", () => {
-  it("puts five doors per card, then settings and operating data per door", () => {
-    const [first] = findDoors(ENTITIES, DEVICES);
-    assert.ok(first);
-    /** @type {Door[]} */
-    const others = Array.from({ length: 5 }, (_, i) => ({ deviceId: `e${i}`, name: `Tor ${i}`, entities: {} }));
-    const doors = [first, ...others];
-    const config = dashboardConfig(doors, texts("de"));
-    const cards = config.views[0]?.["cards"];
-    assert.deepEqual(cards, [
-      { type: `custom:${CARD_TYPE}`, devices: ["d1", "e0", "e1", "e2", "e3"] },
-      { type: `custom:${CARD_TYPE}`, devices: ["e4"] },
-      { type: "entities", title: "Tor 1: Tor-offen-Alarm", entities: ["number.tor_1_warnung", "number.tor_1_alarm"] },
-      { type: "entities", title: "Tor 1: Betriebsdaten", entities: ["sensor.tor_1_zyklen"] },
-    ]);
-    assert.equal(config.title, "Garagentore");
-  });
-
-  it("says so when there are no doors", () => {
-    assert.deepEqual(dashboardConfig([], texts("en")).views[0]?.["cards"], [
-      { type: "markdown", content: texts("en").noDoors },
-    ]);
+    assert.deepEqual(dashboardConfig([], en).views[0]?.["cards"], [{ type: "markdown", content: en.noDoors }]);
   });
 });
 
@@ -300,12 +695,37 @@ describe("shortName", () => {
 });
 
 describe("configForm", () => {
+  const form = configForm(de);
+
   it("offers the integration's devices, several at once", () => {
-    const [field] = configForm().schema;
-    assert.deepEqual(field, {
+    assert.deepEqual(form.schema[1], {
       name: "devices",
       selector: { device: { multiple: true, filter: { integration: "garage_door_ble" } } },
     });
+  });
+
+  it("has the look in one section and each door in its own, without the easter egg", () => {
+    const text = JSON.stringify(form.schema);
+    assert.match(text, /"wall_color"/);
+    assert.match(text, /"Klinker"/);
+    assert.match(text, /"door_6"/);
+    assert.doesNotMatch(text, /"door_7"|junk/);
+    assert.match(text, /Retro-Kleinwagen/);
+  });
+
+  it("labels the fields", () => {
+    assert.equal(form.computeLabel({ name: "top_color" }), "Leiste oben");
+    assert.equal(configForm(en).computeLabel({ name: "content" }), "In the garage");
+    assert.equal(form.computeLabel({ name: "nonsense" }), undefined);
+  });
+});
+
+describe("texts", () => {
+  it("picks German for any German locale, English otherwise", () => {
+    assert.equal(texts("de-AT").title, "Garage");
+    assert.equal(texts("de").doorsTab, "Tore");
+    assert.equal(texts("fr").doorsTab, "Doors");
+    assert.equal(texts(undefined).doorsTab, "Doors");
   });
 });
 

@@ -3,18 +3,33 @@
  * Lovelace card `custom:garage-door-ble-card` and dashboard strategy `custom:garage-door-ble`.
  *
  * Served and loaded by the integration itself (see card.py), no resource to add by hand.
- * Everything that decides what is shown is a pure function, exported for the tests; the custom
- * elements at the end only wire those functions to Home Assistant.
+ * Everything that decides what is shown or called is a pure function, exported for the tests; the custom
+ * elements at the end only wire those functions to Home Assistant. The drawing is in garage-door-art.js.
  */
+
+import {
+  CONTENTS,
+  DOOR_STYLES,
+  GAP,
+  LIFT,
+  WALLS,
+  WALL_COLORS,
+  chunks,
+  facade,
+  rowWidth,
+} from "./garage-door-art.js";
+import { TEXTS } from "./garage-door-texts.js";
 
 export const PLATFORM = "garage_door_ble";
 export const CARD_TYPE = "garage-door-ble-card";
 export const STRATEGY_TYPE = "garage-door-ble";
-export const MAX_DOORS = 5;
+export const MAX_DOORS = 6;
+/** Below this width (px) the card puts at most 3 doors in a row and stacks its head. */
+export const NARROW = 520;
 
 /**
  * What an entity of the integration is for. `cover` and `light` by domain, the rest by translation key.
- * @typedef {"cover" | "light" | "position" | "moving" | "open_level" | "acknowledge_alarm"
+ * @typedef {"cover" | "light" | "position" | "moving" | "open_level" | "acknowledge_alarm" | "ventilation"
  *   | "warning_after" | "alarm_after" | "repeat" | "ventilation_max" | "ventilation_hint"
  *   | "operating_hours" | "cycles" | "last_event"} Role
  */
@@ -25,6 +40,7 @@ const KEYED_ROLES = [
   "moving",
   "open_level",
   "acknowledge_alarm",
+  "ventilation",
   "warning_after",
   "alarm_after",
   "repeat",
@@ -39,12 +55,15 @@ const KEYED_ROLES = [
 const SETTINGS = ["warning_after", "alarm_after", "repeat", "ventilation_max", "ventilation_hint"];
 /** @type {readonly Role[]} */
 const OPERATING = ["operating_hours", "cycles", "last_event"];
+/** What the logbook under the card shows. */
+/** @type {readonly Role[]} */
+const LOGGED = ["cover", "open_level", "light"];
 
 /** @typedef {"closed" | "ventilating" | "open" | "warning" | "alarm"} Level */
 /** @type {readonly Level[]} */
 const LEVELS = ["closed", "ventilating", "open", "warning", "alarm"];
-
-/** @typedef {"closed" | "open" | "ventilating" | "opening" | "closing" | "moving" | "unknown"} Symbol */
+/** The ventilation position of the drive in percent (VENTILATION_POSITION in const.py). */
+const VENTILATION = 11;
 
 /**
  * The parts of Home Assistant's frontend objects that are used here.
@@ -63,12 +82,21 @@ const LEVELS = ["closed", "ventilating", "open", "warning", "alarm"];
 /** @typedef {{ deviceId: string, name: string, entities: Partial<Record<Role, string>> }} Door */
 
 /**
+ * One door as the card sees it.
  * @typedef {{
  *   name: string,
- *   symbol: Symbol,
+ *   paired: boolean,
+ *   reachable: boolean,
  *   position: number | null,
+ *   moving: boolean,
+ *   direction: "up" | "down" | null,
  *   light: "on" | "off" | null,
  *   level: Level | null,
+ *   since: number | null,
+ *   acknowledged: boolean,
+ *   cover: string | null,
+ *   lightEntity: string | null,
+ *   ventilation: string | null,
  *   acknowledge: string | null,
  *   moreInfo: string | null,
  * }} DoorView
@@ -135,7 +163,17 @@ function number(value) {
 }
 
 /**
- * What the card shows for one door.
+ * @param {unknown} value
+ * @returns {number | null} milliseconds since the epoch
+ */
+function time(value) {
+  if (typeof value !== "string") return null;
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+/**
+ * What the card knows about one door.
  * @param {Door} door
  * @param {Record<string, EntityState>} states
  * @returns {DoorView}
@@ -147,75 +185,39 @@ export function doorView(door, states) {
     return id === undefined ? undefined : states[id];
   };
   const cover = state("cover");
-  const position = number(cover?.attributes["current_position"]) ?? number(state("position")?.state);
-  const levelState = state("open_level")?.state;
-  const level = LEVELS.find((candidate) => candidate === levelState) ?? null;
-
-  /** @type {Symbol} */
-  let symbol;
-  if (cover?.state === "opening" || cover?.state === "closing") symbol = cover.state;
-  else if (state("moving")?.state === "on") symbol = "moving";
-  else if (level === "ventilating") symbol = "ventilating";
-  else if (position === 0 || cover?.state === "closed") symbol = "closed";
-  else if (position !== null || cover?.state === "open") symbol = "open";
-  else symbol = "unknown";
-
+  const paired = cover !== undefined;
+  const reachable = paired && cover.state !== "unavailable";
+  const position =
+    number(cover?.attributes["current_position"]) ??
+    number(state("position")?.state) ??
+    (cover?.state === "closed" ? 0 : null);
+  const openLevel = state("open_level");
+  const level = LEVELS.find((candidate) => candidate === openLevel?.state) ?? null;
+  const direction = cover?.state === "opening" ? "up" : cover?.state === "closing" ? "down" : null;
   const lightState = state("light")?.state;
-  const acknowledge = door.entities.acknowledge_alarm;
-  const canAcknowledge =
-    (level === "warning" || level === "alarm") &&
-    acknowledge !== undefined &&
-    state("acknowledge_alarm")?.state !== "unavailable";
+  const acknowledge = state("acknowledge_alarm");
+  /** @param {Role} role */
+  const usable = (role) => (reachable && state(role) && state(role)?.state !== "unavailable" ? door.entities[role] ?? null : null);
 
   return {
     name: door.name,
-    symbol,
+    paired,
+    reachable,
     position,
+    moving: direction !== null || state("moving")?.state === "on",
+    direction,
     light: lightState === "on" || lightState === "off" ? lightState : null,
     level,
-    acknowledge: canAcknowledge ? acknowledge : null,
+    since: time(openLevel?.attributes["since"]),
+    acknowledged: openLevel?.attributes["acknowledged"] === true,
+    cover: reachable ? door.entities.cover ?? null : null,
+    lightEntity: usable("light"),
+    ventilation: usable("ventilation"),
+    acknowledge:
+      acknowledge && acknowledge.state !== "unavailable" ? door.entities.acknowledge_alarm ?? null : null,
     moreInfo: door.entities.cover ?? door.entities.position ?? null,
   };
 }
-
-const TEXTS = {
-  en: {
-    title: "Garage doors",
-    noDoors: "No garage doors of the integration Garage Door BLE found.",
-    acknowledge: "Acknowledge",
-    light: "Light",
-    settings: "Open-door alarm",
-    operating: "Operating data",
-    symbol: {
-      closed: "Closed",
-      open: "Open",
-      ventilating: "Ventilating",
-      opening: "Opening",
-      closing: "Closing",
-      moving: "Moving",
-      unknown: "Unknown",
-    },
-    level: { closed: "OK", ventilating: "Ventilating", open: "Open", warning: "Warning", alarm: "Alarm" },
-  },
-  de: {
-    title: "Garagentore",
-    noDoors: "Keine Tore der Integration Garage Door BLE gefunden.",
-    acknowledge: "Quittieren",
-    light: "Licht",
-    settings: "Tor-offen-Alarm",
-    operating: "Betriebsdaten",
-    symbol: {
-      closed: "Zu",
-      open: "Offen",
-      ventilating: "Lüften",
-      opening: "Öffnet",
-      closing: "Schließt",
-      moving: "Fährt",
-      unknown: "Unbekannt",
-    },
-    level: { closed: "OK", ventilating: "Lüften", open: "Offen", warning: "Warnung", alarm: "Alarm" },
-  },
-};
 
 /** @typedef {typeof TEXTS.en} Texts */
 
@@ -227,95 +229,204 @@ export function texts(language) {
   return language?.split("-", 1)[0] === "de" ? TEXTS.de : TEXTS.en;
 }
 
-/** @type {Record<Symbol, string>} */
-const ICONS = {
-  closed: "mdi:garage",
-  open: "mdi:garage-open",
-  ventilating: "mdi:garage-open-variant",
-  opening: "mdi:arrow-up-bold-box",
-  closing: "mdi:arrow-down-bold-box",
-  moving: "mdi:swap-vertical-bold",
-  unknown: "mdi:garage-alert",
-};
-
-/** @type {Record<Level, string>} */
-const LEVEL_COLORS = {
-  closed: "var(--success-color, #43a047)",
-  ventilating: "var(--info-color, #039be5)",
-  open: "var(--primary-color, #03a9f4)",
-  warning: "var(--warning-color, #ffa600)",
-  alarm: "var(--error-color, #db4437)",
-};
-
 /**
  * @param {string} text
  * @returns {string}
  */
 export function escapeHtml(text) {
-  return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
+
+/**
+ * What changes with the state of a door, for the drawing and its tile.
+ * @typedef {{
+ *   cls: "moving" | "alarm" | "warning" | "ventilating" | "open" | "closed" | "unknown",
+ *   direction: "up" | "down" | "",
+ *   lift: number,
+ *   big: string,
+ *   small: [string, string],
+ *   light: boolean,
+ *   canLight: boolean,
+ *   canOpen: boolean,
+ *   canVentilate: boolean,
+ *   canClose: boolean,
+ *   canStop: boolean,
+ *   canAcknowledge: boolean,
+ * }} DoorState
+ */
 
 /**
  * @param {DoorView} view
  * @param {Texts} t
- * @returns {string}
+ * @param {number} now milliseconds since the epoch
+ * @returns {DoorState}
  */
-function renderDoor(view, t) {
-  const color = view.level ? LEVEL_COLORS[view.level] : "var(--disabled-text-color, #999)";
-  const state = t.symbol[view.symbol] + (view.position !== null ? ` · ${Math.round(view.position)} %` : "");
-  const parts = [
-    `<div class="door" data-level="${view.level ?? "unknown"}">`,
-    `<button class="main" data-more-info="${escapeHtml(view.moreInfo ?? "")}" ${view.moreInfo ? "" : "disabled"}>`,
-    `<ha-icon icon="${ICONS[view.symbol]}" style="color: ${color}"></ha-icon>`,
-    `<span class="name">${escapeHtml(view.name)}</span>`,
-    `<span class="state">${escapeHtml(state)}</span>`,
-    `</button>`,
-  ];
-  if (view.level) parts.push(`<span class="level" style="background: ${color}">${t.level[view.level]}</span>`);
-  if (view.light) {
-    const icon = view.light === "on" ? "mdi:lightbulb-on" : "mdi:lightbulb-outline";
-    parts.push(`<span class="light" title="${t.light}"><ha-icon icon="${icon}"></ha-icon></span>`);
+export function doorState(view, t, now) {
+  const p = view.position === null ? null : Math.round(view.position);
+  const raised = view.level === "warning" || view.level === "alarm";
+  const alerting = raised && !view.acknowledged;
+  const ventilating = view.level === "ventilating";
+
+  /** @type {DoorState["cls"]} */
+  let cls;
+  if (view.moving) cls = "moving";
+  else if (alerting) cls = view.level === "alarm" ? "alarm" : "warning";
+  else if (ventilating) cls = "ventilating";
+  else if (p === null) cls = "unknown";
+  else cls = p === 0 ? "closed" : "open";
+
+  let big;
+  if (p === null) big = t.big.unknown;
+  else if (!view.moving && ventilating) big = t.big.ventilating;
+  else if (!view.moving && p === 0) big = t.big.closed;
+  else if (!view.moving && p === 100) big = t.big.open;
+  else big = `${p} %`;
+
+  /** @type {[string, string]} */
+  let small = ["", ""];
+  if (view.moving) {
+    const where = view.direction === "up" ? t.opening : view.direction === "down" ? t.closing : t.moving;
+    small = [where, alerting ? t.level[view.level ?? "alarm"] : ""];
   }
-  if (view.acknowledge) {
-    parts.push(`<button class="ack" data-acknowledge="${escapeHtml(view.acknowledge)}">${t.acknowledge}</button>`);
-  }
-  parts.push(`</div>`);
-  return parts.join("");
+  else if (alerting) {
+    const minutes = view.since === null ? null : Math.max(0, Math.floor((now - view.since) / 60000));
+    small = [t.level[view.level ?? "alarm"], minutes === null ? "" : t.since(minutes)];
+  } else if (raised) small = [t.acknowledged, ""];
+  else if (ventilating && p !== null) small = [`${p} %`, ""];
+  else if (p !== null && p > 0 && p < 100) small = [t.stopped, ""];
+  else if (!view.paired) small = [t.notPaired, ""];
+  else if (!view.reachable) small = [t.unreachable, ""];
+
+  const idle = view.cover !== null && !view.moving;
+  return {
+    cls,
+    direction: view.moving && view.direction ? view.direction : "",
+    lift: Math.round((p ?? 0) * LIFT) / 100,
+    big,
+    small,
+    light: view.light === "on",
+    canLight: view.lightEntity !== null,
+    canOpen: idle && p !== 100,
+    // Ventilating goes up to a threshold; the button still moves the door there from any other position.
+    canVentilate: idle && view.ventilation !== null && (p === null || Math.abs(p - VENTILATION) > 1),
+    canClose: idle && p !== 0,
+    canStop: view.cover !== null && view.moving,
+    canAcknowledge: alerting && view.acknowledge !== null,
+  };
 }
 
-const STYLE = `
-  ha-card { padding: 12px; }
-  .doors { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
-  .door { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
-  .main { display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; border: none;
-    color: var(--primary-text-color); font: inherit; cursor: pointer; padding: 4px; }
-  .main[disabled] { cursor: default; }
-  .main ha-icon { --mdc-icon-size: 48px; }
-  .name { font-weight: 500; }
-  .state { color: var(--secondary-text-color); font-size: 0.9em; }
-  .level { color: #fff; border-radius: 10px; padding: 1px 8px; font-size: 0.8em; }
-  .light ha-icon { --mdc-icon-size: 20px; color: var(--secondary-text-color); }
-  .ack { border: 1px solid var(--primary-color); color: var(--primary-color); background: none;
-    border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; }
-  .empty { color: var(--secondary-text-color); }
-`;
+/**
+ * @typedef {"open" | "ventilate" | "close" | "stop" | "light" | "acknowledge"} Command
+ * @typedef {{ domain: string, service: string, data: { entity_id: string | string[] } }} ServiceCall
+ */
 
 /**
- * The card's whole content.
+ * The service call for one button of one door; null when the button does nothing right now.
+ * @param {DoorView} view
+ * @param {Command} command
+ * @param {number} now
+ * @returns {ServiceCall | null}
+ */
+export function serviceCall(view, command, now) {
+  const state = doorState(view, texts("en"), now);
+  /** @type {Record<Command, [boolean, string | null, string, string]>} */
+  const table = {
+    open: [state.canOpen, view.cover, "cover", "open_cover"],
+    close: [state.canClose, view.cover, "cover", "close_cover"],
+    stop: [state.canStop, view.cover, "cover", "stop_cover"],
+    ventilate: [state.canVentilate, view.ventilation, "button", "press"],
+    light: [state.canLight, view.lightEntity, "light", "toggle"],
+    acknowledge: [state.canAcknowledge, view.acknowledge, "button", "press"],
+  };
+  const [allowed, entityId, domain, service] = table[command];
+  return allowed && entityId ? { domain, service, data: { entity_id: entityId } } : null;
+}
+
+/**
+ * One service call for a button in the card's head, for exactly the doors it concerns: "open all" opens
+ * the doors that are not open, and so on. Null when it concerns none.
+ * @param {DoorView[]} views
+ * @param {Command} command
+ * @param {number} now
+ * @returns {ServiceCall | null}
+ */
+export function allCall(views, command, now) {
+  const calls = views.flatMap((view) => serviceCall(view, command, now) ?? []);
+  const [first] = calls;
+  if (!first) return null;
+  return { ...first, data: { entity_id: calls.map((call) => /** @type {string} */ (call.data.entity_id)) } };
+}
+
+/**
+ * The line at the top: alarms and warnings first (also while the door moves), else what moves, else what is
+ * open, else what is unknown.
  * @param {DoorView[]} views
  * @param {Texts} t
- * @returns {string}
+ * @param {number} now
+ * @returns {{ cls: "alarm" | "warning" | "", text: string }}
  */
-export function renderCard(views, t) {
-  const body = views.length
-    ? `<div class="doors">${views.map((view) => renderDoor(view, t)).join("")}</div>`
-    : `<div class="empty">${t.noDoors}</div>`;
-  return `<style>${STYLE}</style><ha-card>${body}</ha-card>`;
+export function summary(views, t, now) {
+  const states = views.map((view) => doorState(view, t, now));
+  /** @param {DoorState["cls"]} cls */
+  const count = (cls) => states.filter((state) => state.cls === cls).length;
+  /** @param {Level} level */
+  const alerts = (level) => views.filter((view) => view.level === level && !view.acknowledged).length;
+  const alarms = alerts("alarm");
+  const warnings = alerts("warning");
+  if (alarms || warnings) {
+    const text = [alarms ? t.nAlarm(alarms) : "", warnings ? t.nWarning(warnings) : ""].filter(Boolean).join(" · ");
+    return { cls: alarms ? "alarm" : "warning", text };
+  }
+  const moving = count("moving");
+  if (moving) return { cls: "", text: t.nMoving(moving) };
+  const open = count("open") + count("ventilating");
+  const unknown = count("unknown");
+  return { cls: "", text: open ? t.nOpen(open) : unknown ? t.nUnknown(unknown) : t.allClosed };
 }
 
 /**
- * @typedef {{ type: string, devices?: string[] }} CardConfig
+ * @typedef {import("./garage-door-art.js").Look} Look
+ * @typedef {import("./garage-door-art.js").Content} Content
+ * @typedef {{ content?: Content, color?: string | number[] }} SlotConfig
+ * @typedef {{
+ *   type: string, title?: string, devices?: string[],
+ *   wall?: import("./garage-door-art.js").Wall, wall_color?: string | number[], top_color?: string | number[],
+ *   floor_color?: string | number[], door_color?: string | number[],
+ *   door_style?: import("./garage-door-art.js").DoorStyle,
+ * } & Partial<Record<`door_${number}`, SlotConfig>>} CardConfig
  */
+
+const DEFAULT_COLORS = { top: "#c9c9c4", floor: "#4a4f55", door: "#3a4048", content: "#b8bcc2" };
+
+/**
+ * A colour from the card's configuration: `#rrggbb` (as typed in YAML) or `[r, g, b]` (from the editor).
+ * @param {unknown} value
+ * @param {string} name for the error
+ * @returns {string} `#rrggbb`, lower case
+ */
+export function parseColor(value, name) {
+  if (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value)) return value.toLowerCase();
+  if (
+    Array.isArray(value) &&
+    value.length === 3 &&
+    value.every((v) => Number.isInteger(v) && v >= 0 && v <= 255)
+  ) {
+    return `#${value.map((v) => Number(v).toString(16).padStart(2, "0")).join("")}`;
+  }
+  throw new Error(`${name}: a colour like "#8c4a3c" or [140, 74, 60]`);
+}
+
+/**
+ * @param {Record<string, unknown>} config
+ * @param {string} key
+ * @param {readonly string[]} allowed
+ */
+function checkChoice(config, key, allowed) {
+  const value = config[key];
+  if (value !== undefined && !allowed.includes(/** @type {string} */ (value))) {
+    throw new Error(`${key}: one of ${allowed.join(", ")}`);
+  }
+}
 
 /**
  * @param {unknown} config
@@ -323,21 +434,246 @@ export function renderCard(views, t) {
  */
 export function checkConfig(config) {
   if (typeof config !== "object" || config === null) throw new Error("Invalid configuration");
-  const { type, devices } = /** @type {Record<string, unknown>} */ (config);
-  if (typeof type !== "string") throw new Error("Invalid configuration: type");
-  if (devices === undefined) return { type };
-  if (!Array.isArray(devices) || !devices.every((id) => typeof id === "string")) {
-    throw new Error("devices: a list of device IDs");
+  const raw = /** @type {Record<string, unknown>} */ (config);
+  if (typeof raw["type"] !== "string") throw new Error("Invalid configuration: type");
+  const devices = raw["devices"];
+  if (devices !== undefined) {
+    if (!Array.isArray(devices) || !devices.every((id) => typeof id === "string")) {
+      throw new Error("devices: a list of device IDs");
+    }
+    if (devices.length > MAX_DOORS) throw new Error(`devices: at most ${MAX_DOORS}, use a second card for more`);
   }
-  if (devices.length > MAX_DOORS) throw new Error(`devices: at most ${MAX_DOORS}, use a second card for more`);
-  return { type, devices };
+  if (raw["title"] !== undefined && typeof raw["title"] !== "string") throw new Error("title: a text");
+  checkChoice(raw, "wall", WALLS);
+  checkChoice(raw, "door_style", DOOR_STYLES);
+  for (const key of ["wall_color", "top_color", "floor_color", "door_color"]) {
+    if (raw[key] !== undefined) parseColor(raw[key], key);
+  }
+  for (let i = 1; i <= MAX_DOORS; i++) {
+    const slot = raw[`door_${i}`];
+    if (slot === undefined) continue;
+    if (typeof slot !== "object" || slot === null) throw new Error(`door_${i}: content and color`);
+    checkChoice(/** @type {Record<string, unknown>} */ (slot), "content", CONTENTS);
+    const color = /** @type {Record<string, unknown>} */ (slot)["color"];
+    if (color !== undefined) parseColor(color, `door_${i}.color`);
+  }
+  return /** @type {CardConfig} */ (raw);
 }
 
 /**
- * A row name without the door's name in front, as the card's title already says which door it is.
+ * @param {CardConfig} config
+ * @returns {Look}
+ */
+export function lookOf(config) {
+  const wall = config.wall ?? "brick";
+  /** @param {string | number[] | undefined} value @param {string} fallback @param {string} name */
+  const color = (value, fallback, name) => (value === undefined ? fallback : parseColor(value, name));
+  return {
+    wall,
+    wallColor: color(config.wall_color, WALL_COLORS[wall], "wall_color"),
+    topColor: color(config.top_color, DEFAULT_COLORS.top, "top_color"),
+    floorColor: color(config.floor_color, DEFAULT_COLORS.floor, "floor_color"),
+    doorColor: color(config.door_color, DEFAULT_COLORS.door, "door_color"),
+    doorStyle: config.door_style ?? "sectional",
+  };
+}
+
+/**
+ * What stands behind door n (0-based) of the card.
+ * @param {CardConfig} config
+ * @param {number} index
+ * @returns {{ content: Content, color: string }}
+ */
+export function slotOf(config, index) {
+  const slot = config[`door_${index + 1}`];
+  return {
+    content: slot?.content ?? "none",
+    color: slot?.color === undefined ? DEFAULT_COLORS.content : parseColor(slot.color, "color"),
+  };
+}
+
+const STYLE = `
+  :host { display: block; --gd-warn: var(--warning-color, #f0a030); --gd-alarm: var(--error-color, #e5484d);
+    --gd-move: var(--info-color, #4aa3ff); --gd-tile: var(--secondary-background-color, #252a30);
+    --gd-button: var(--input-fill-color, rgba(127, 127, 127, .18)); }
+  [hidden] { display: none !important; }
+  ha-card { display: block; padding: 16px; }
+  .wrap { container-type: inline-size; }
+  .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px; flex-wrap: wrap; }
+  .head h2 { margin: 0; font-size: 20px; font-weight: 500; }
+  .sum { margin-right: auto; padding: 5px 12px; border-radius: 999px; font-weight: 600; font-size: 13px;
+    background: rgba(76, 195, 138, .18); color: var(--primary-text-color); }
+  .sum.warning { background: color-mix(in srgb, var(--gd-warn) 30%, transparent); }
+  .sum.alarm { background: color-mix(in srgb, var(--gd-alarm) 35%, transparent); }
+  button { font: inherit; color: var(--primary-text-color); background: var(--gd-button); border: 0;
+    border-radius: 10px; padding: 7px 12px; cursor: pointer; }
+  button:hover:not(:disabled) { filter: brightness(1.15); }
+  button:disabled { opacity: .3; cursor: default; }
+  button.hot { background: var(--gd-alarm); color: #fff; }
+  .all { display: flex; gap: 6px; }
+  .all button { padding: 10px 16px; min-height: 42px; flex: 1; display: flex; align-items: center;
+    justify-content: center; gap: 6px; white-space: nowrap; }
+  .all .ic { font-size: 15px; }
+  .ackall { flex: 1 1 100%; order: 4; min-height: 42px; font-weight: 600; }
+  @container (max-width: ${NARROW}px) {
+    .all { flex: 1 1 100%; order: 3; }
+    .all button { flex-direction: column; gap: 1px; padding: 6px 4px; font-size: 13px; }
+    .all .ic { font-size: 17px; line-height: 1; }
+  }
+  .facade { width: 100%; display: block; border-radius: 10px; }
+  .door { cursor: pointer; --bc: #555b62; }
+  .leaf { transform: translateY(calc(var(--lift, 0) * -1px)); transition: transform 1s linear; }
+  .lamp { opacity: 0; transition: opacity .4s; }
+  .door.lit .lamp { opacity: .9; }
+  .door.flick .lamp { animation: flick .7s linear; }
+  @keyframes flick { 0% { opacity: 0; } 12% { opacity: .9; } 22% { opacity: 0; } 38% { opacity: .8; } 48% { opacity: .15; } 62% { opacity: 1; } }
+  .dark { opacity: 0; transition: opacity .6s; }
+  .night .door:not(.lit) .dark { opacity: .6; }
+  .veil { opacity: 0; transition: opacity 1s; }
+  .night .veil { opacity: .5; }
+  .door.moving { --bc: #ffc83d; } .door.warning { --bc: var(--gd-warn); } .door.alarm { --bc: var(--gd-alarm); }
+  .dome { fill: var(--bc); } .halo { fill: var(--bc); opacity: 0; }
+  .door.moving .halo { animation: blink 1s ease-in-out infinite; }
+  .door.warning .halo { animation: blink 2s ease-in-out infinite; }
+  .door.alarm .halo { animation: blink .6s ease-in-out infinite; }
+  @keyframes blink { 50% { opacity: .9; } }
+  .tint { fill: var(--gd-alarm); opacity: 0; }
+  .door.alarm .tint { animation: tint 1.2s ease-in-out infinite; }
+  @keyframes tint { 50% { opacity: .22; } }
+  .arrow { opacity: 0; fill: var(--gd-move); }
+  .door.up .arrow.up { opacity: 1; animation: bob-up 1s ease-in-out infinite; }
+  .door.down .arrow.down { opacity: 1; animation: bob-down 1s ease-in-out infinite; }
+  @keyframes bob-up { 50% { transform: translateY(-6px); } }
+  @keyframes bob-down { 50% { transform: translateY(6px); } }
+  .stop { opacity: 0; pointer-events: none; transition: opacity .2s; }
+  .stop circle { fill: var(--gd-alarm); }
+  .door.stoppable .stop { opacity: 1; pointer-events: auto; }
+  @media (prefers-reduced-motion: reduce) { .facade * { animation: none !important; } .leaf { transition: none; } }
+  .group { margin: 0 auto; }
+  .group + .group { margin-top: 16px; }
+  .rows { display: grid; grid-template-columns: repeat(var(--n), 1fr); column-gap: var(--gap); row-gap: 10px;
+    padding: 0 var(--gap); margin-top: 8px; }
+  .tile { container: tile / inline-size; background: var(--gd-tile); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+  .name { font-weight: 600; font-size: 15px; display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+  .name .info { font-weight: inherit; background: none; padding: 0; border-radius: 4px; text-align: left; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .light { background: none; padding: 0 2px; opacity: .25; }
+  .light.on { opacity: 1; }
+  .light:disabled { opacity: .1; }
+  .big { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 2px 0; white-space: nowrap; }
+  .small { font-size: 13px; color: var(--secondary-text-color); line-height: 1.3; height: 2.6em; overflow: hidden; }
+  .small span { display: block; }
+  .small span + span { opacity: .8; }
+  .tile.warning .small { color: var(--gd-warn); } .tile.alarm .small { color: var(--gd-alarm); }
+  .tile.moving .small { color: var(--gd-move); }
+  .btns { display: flex; gap: 4px; margin-top: 8px; }
+  .btns button { flex: 1; padding: 6px 4px; font-size: 13px; }
+  .lbl { margin-left: 4px; }
+  @container tile (max-width: 150px) {
+    .big { font-size: 22px; } .small { font-size: 12px; }
+    .lbl { display: none; }
+    .cmd button { font-size: 16px; padding: 6px 0; }
+  }
+  .empty { color: var(--secondary-text-color); }
+`;
+
+/**
+ * @typedef {{ views: DoorView[], config: CardConfig, narrow: boolean, night: boolean, t: Texts, now: number }} CardModel
+ */
+
+/**
+ * The classes of a door's drawing.
+ * @param {DoorState} state
+ * @returns {string}
+ */
+export function doorClass(state) {
+  return ["door", state.cls, state.direction, state.light ? "lit" : "", state.canStop ? "stoppable" : ""]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/**
+ * @param {DoorView} view
+ * @param {DoorState} state
+ * @param {number} index
+ * @param {Texts} t
+ * @returns {string}
+ */
+function renderTile(view, state, index, t) {
+  /** @param {Command} command @param {string} icon @param {string} label @param {boolean} enabled */
+  const button = (command, icon, label, enabled) =>
+    `<button data-c="${command}" title="${label}"${enabled ? "" : " disabled"}>${icon}<span class="lbl">${label}</span></button>`;
+  return `<div class="tile ${state.cls}" data-i="${index}">
+    <div class="name"><button class="info" data-info>${escapeHtml(view.name)}</button><button class="light${state.light ? " on" : ""}" data-c="light" title="${t.light}"${state.canLight ? "" : " disabled"}>💡</button></div>
+    <div class="big">${escapeHtml(state.big)}</div>
+    <div class="small"><span>${escapeHtml(state.small[0])}</span><span>${escapeHtml(state.small[1])}</span></div>
+    <div class="btns cmd"${state.canStop ? " hidden" : ""}>${button("open", "▲", t.open, state.canOpen)}${button("ventilate", "≋", t.ventilate, state.canVentilate)}${button("close", "▼", t.close, state.canClose)}</div>
+    <div class="btns stopbtn"${state.canStop ? "" : " hidden"}><button class="hot" data-c="stop">■<span class="lbl">${t.stop}</span></button></div>
+    <div class="btns ackbtn"${state.canAcknowledge ? "" : " hidden"}><button class="hot" data-c="acknowledge">${t.acknowledge}</button></div>
+  </div>`;
+}
+
+/**
+ * The card's whole content. The parts that change with the state are rendered here too, so the first paint is
+ * right; afterwards the card only updates them (see `doorState`), so the doors can move smoothly.
+ * @param {CardModel} model
+ * @returns {string}
+ */
+export function renderCard(model) {
+  const { views, config, t, now } = model;
+  if (!views.length) return `<style>${STYLE}</style><ha-card><div class="empty">${t.noDoors}</div></ha-card>`;
+  const states = views.map((view) => doorState(view, t, now));
+  const look = lookOf(config);
+  const rows = chunks(views.length, model.narrow);
+  const full = rowWidth(rows[0]?.length ?? 1);
+  const groups = rows.map((indexes, row) => {
+    const slots = indexes.map((index) => ({ index, ...slotOf(config, index) }));
+    let svg = facade(slots, look, `r${row}`);
+    for (const index of indexes) {
+      const state = /** @type {DoorState} */ (states[index]);
+      svg = svg.replace(
+        `<g class="door" data-i="${index}"`,
+        `<g class="${doorClass(state)}" data-i="${index}" style="--lift:${state.lift}"`,
+      );
+    }
+    const tiles = indexes
+      .map((index) => renderTile(/** @type {DoorView} */ (views[index]), /** @type {DoorState} */ (states[index]), index, t))
+      .join("");
+    const width = (rowWidth(indexes.length) / full) * 100;
+    // The tiles sit exactly under their doors: the gaps are the drawing's gaps.
+    const gap = (GAP / rowWidth(indexes.length)) * 100;
+    return `<div class="group" style="width:${width}%">${svg}<div class="rows" style="--n:${indexes.length};--gap:${gap}%">${tiles}</div></div>`;
+  });
+  const sum = summary(views, t, now);
+  /** @param {Command} command @param {string} icon @param {string} label */
+  const all = (command, icon, label) =>
+    `<button data-all="${command}"${allCall(views, command, now) ? "" : " disabled"}><span class="ic">${icon}</span><span>${label}</span></button>`;
+  const head = `<div class="head"><h2>${escapeHtml(config.title ?? t.title)}</h2>
+    <span class="sum ${sum.cls}">${escapeHtml(sum.text)}</span>
+    <div class="all">${all("open", "▲", t.openAll)}${all("ventilate", "≋", t.ventilateAll)}${all("close", "▼", t.closeAll)}</div>
+    <button class="hot ackall" data-all="acknowledge"${allCall(views, "acknowledge", now) ? "" : " hidden"}>${t.acknowledgeAll}</button></div>`;
+  return `<style>${STYLE}</style><ha-card><div class="wrap${model.night ? " night" : ""}">${head}${groups.join("")}</div></ha-card>`;
+}
+
+/**
+ * What decides the card's structure; while it stays the same, only the state is updated.
+ * @param {CardModel} model
+ * @returns {string}
+ */
+export function structureKey(model) {
+  return JSON.stringify([
+    model.views.map((view) => [view.name, view.moreInfo]),
+    model.config,
+    model.narrow,
+    model.t.lang,
+    model.t.title,
+  ]);
+}
+
+/**
  * @param {string | undefined} name
  * @param {string} doorName
- * @returns {string | undefined}
+ * @returns {string | undefined} a row name without the door's name in front
  */
 export function shortName(name, doorName) {
   const prefix = `${doorName} `;
@@ -345,15 +681,50 @@ export function shortName(name, doorName) {
 }
 
 /**
- * The card's visual editor: Home Assistant builds it from this form.
- * @returns {{ schema: Record<string, unknown>[] }}
+ * The card's visual editor: Home Assistant builds it from this form. The easter egg is not offered.
+ * @param {Texts} t
+ * @returns {{ schema: Record<string, unknown>[], computeLabel: (field: { name: string }) => string | undefined }}
  */
-export function configForm() {
-  return { schema: [{ name: "devices", selector: { device: { multiple: true, filter: { integration: PLATFORM } } } }] };
+export function configForm(t) {
+  /** @param {string} name @param {readonly string[]} values @param {Record<string, string>} labels */
+  const select = (name, values, labels) => ({
+    name,
+    selector: { select: { mode: "dropdown", options: values.map((value) => ({ value, label: labels[value] })) } },
+  });
+  /** @param {string} name */
+  const color = (name) => ({ name, selector: { color_rgb: {} } });
+  const doors = Array.from({ length: MAX_DOORS }, (_, i) => ({
+    type: "expandable",
+    name: `door_${i + 1}`,
+    title: `${t.form.door} ${i + 1}`,
+    schema: [select("content", CONTENTS.filter((c) => c !== "junk"), t.content), color("color")],
+  }));
+  return {
+    schema: [
+      { name: "title", selector: { text: {} } },
+      { name: "devices", selector: { device: { multiple: true, filter: { integration: PLATFORM } } } },
+      {
+        type: "expandable",
+        flatten: true,
+        title: t.form.look,
+        schema: [
+          select("wall", WALLS, t.wall),
+          color("wall_color"),
+          color("top_color"),
+          color("floor_color"),
+          color("door_color"),
+          select("door_style", DOOR_STYLES, t.doorStyle),
+        ],
+      },
+      ...doors,
+    ],
+    computeLabel: (field) => /** @type {Record<string, string>} */ (t.form)[field.name],
+  };
 }
 
 /**
- * The dashboard the strategy builds: the card(s) on top, then the alarm settings and operating data per door.
+ * The dashboard the strategy builds: a tab with the card(s) and a logbook of the doors' events, and a tab
+ * with the alarm settings and operating data per door.
  * @param {Door[]} doors
  * @param {Texts} t
  * @param {Record<string, EntityState>} [states] for row names without the door's name
@@ -361,11 +732,17 @@ export function configForm() {
  */
 export function dashboardConfig(doors, t, states = {}) {
   /** @type {Record<string, unknown>[]} */
-  const cards = [];
-  if (!doors.length) cards.push({ type: "markdown", content: t.noDoors });
+  const main = [];
+  /** @type {Record<string, unknown>[]} */
+  const settings = [];
+  if (!doors.length) main.push({ type: "markdown", content: t.noDoors });
   for (let start = 0; start < doors.length; start += MAX_DOORS) {
     const devices = doors.slice(start, start + MAX_DOORS).map((door) => door.deviceId);
-    cards.push({ type: `custom:${CARD_TYPE}`, devices });
+    main.push({ type: `custom:${CARD_TYPE}`, devices });
+  }
+  const logged = doors.flatMap((door) => LOGGED.flatMap((role) => door.entities[role] ?? []));
+  if (logged.length) {
+    main.push({ type: "logbook", title: t.log, hours_to_show: 48, target: { entity_id: logged } });
   }
   for (const [roles, title] of /** @type {const} */ ([
     [SETTINGS, t.settings],
@@ -381,15 +758,26 @@ export function dashboardConfig(doors, t, states = {}) {
         const short = typeof name === "string" ? shortName(name, door.name) : undefined;
         entities.push(short === undefined || short === name ? entityId : { entity: entityId, name: short });
       }
-      if (entities.length) cards.push({ type: "entities", title: `${door.name}: ${title}`, entities });
+      if (entities.length) settings.push({ type: "entities", title: `${door.name}: ${title}`, entities });
     }
   }
-  return { title: t.title, views: [{ title: t.title, path: "garage", icon: "mdi:garage", cards }] };
+  return {
+    title: t.title,
+    views: [
+      { title: t.doorsTab, path: "garage", icon: "mdi:garage", cards: main },
+      { title: t.settingsTab, path: "settings", icon: "mdi:cog", cards: settings },
+    ],
+  };
 }
 
-// The custom elements: thin glue, checked in Home Assistant itself.
+// The custom elements: thin glue, checked in a browser by the Playwright tests (tests/e2e).
 /* node:coverage disable */
 function defineElements() {
+  /** @type {Command[]} */
+  const COMMANDS = ["open", "ventilate", "close", "stop", "light", "acknowledge"];
+  /** @param {string | undefined} value @returns {Command | undefined} */
+  const commandOf = (value) => COMMANDS.find((command) => command === value);
+
   class GarageDoorBleCard extends HTMLElement {
     constructor() {
       super();
@@ -397,9 +785,33 @@ function defineElements() {
       this._config = { type: CARD_TYPE };
       /** @type {Hass | undefined} */
       this._hass = undefined;
-      this._html = "";
+      /** @type {DoorView[]} */
+      this._views = [];
+      this._key = "";
+      this._narrow = false;
+      /** @type {boolean[]} */
+      this._lit = [];
+      /** @type {ReturnType<typeof setInterval> | undefined} */
+      this._timer = undefined;
       const root = this.attachShadow({ mode: "open" });
       root.addEventListener("click", (event) => this._click(event));
+      this._resize = new ResizeObserver(() => {
+        const narrow = this.clientWidth > 0 && this.clientWidth < NARROW;
+        if (narrow !== this._narrow) {
+          this._narrow = narrow;
+          this._render();
+        }
+      });
+    }
+
+    connectedCallback() {
+      this._resize.observe(this);
+      this._timer = setInterval(() => this._render(), 30000);
+    }
+
+    disconnectedCallback() {
+      this._resize.disconnect();
+      clearInterval(this._timer);
     }
 
     /** @param {unknown} config */
@@ -415,11 +827,15 @@ function defineElements() {
     }
 
     getCardSize() {
-      return 3;
+      return 7;
+    }
+
+    getGridOptions() {
+      return { columns: "full", min_columns: 6 };
     }
 
     static getConfigForm() {
-      return configForm();
+      return configForm(texts(document.documentElement.lang));
     }
 
     static getStubConfig() {
@@ -428,29 +844,116 @@ function defineElements() {
 
     _render() {
       const hass = this._hass;
-      if (!hass || !this.shadowRoot) return;
+      const root = this.shadowRoot;
+      if (!hass || !root) return;
       const doors = selectDoors(findDoors(hass.entities, hass.devices), this._config.devices);
-      const html = renderCard(
-        doors.map((door) => doorView(door, hass.states)),
-        texts(hass.language),
-      );
-      if (html !== this._html) {
-        this._html = html;
-        this.shadowRoot.innerHTML = html;
+      this._views = doors.map((door) => doorView(door, hass.states));
+      /** @type {CardModel} */
+      const model = {
+        views: this._views,
+        config: this._config,
+        narrow: this._narrow,
+        night: hass.states["sun.sun"]?.state === "below_horizon",
+        t: texts(hass.language),
+        now: Date.now(),
+      };
+      const key = structureKey(model);
+      if (key !== this._key) {
+        this._key = key;
+        root.innerHTML = renderCard(model);
+        this._lit = model.views.map((view) => view.light === "on");
+        return;
       }
+      this._update(root, model);
+    }
+
+    /**
+     * Updates what changes with the state, in place.
+     * @param {ShadowRoot} root
+     * @param {CardModel} model
+     */
+    _update(root, model) {
+      const { views, t, now } = model;
+      root.querySelector(".wrap")?.classList.toggle("night", model.night);
+      views.forEach((view, index) => {
+        const state = doorState(view, t, now);
+        const door = root.querySelector(`.door[data-i="${index}"]`);
+        const tile = root.querySelector(`.tile[data-i="${index}"]`);
+        if (!(door instanceof SVGElement) || !(tile instanceof HTMLElement)) return;
+        const flick = state.light && !this._lit[index];
+        this._lit[index] = state.light;
+        door.setAttribute("class", doorClass(state) + (flick ? " flick" : ""));
+        door.style.setProperty("--lift", String(state.lift));
+        if (flick) setTimeout(() => door.classList.remove("flick"), 800);
+        tile.className = `tile ${state.cls}`;
+        /** @param {string} selector @param {string} value */
+        const text = (selector, value) => {
+          const element = tile.querySelector(selector);
+          if (element && element.textContent !== value) element.textContent = value;
+        };
+        text(".big", state.big);
+        text(".small span:first-child", state.small[0]);
+        text(".small span:last-child", state.small[1]);
+        /** @param {string} selector @param {boolean} enabled */
+        const enable = (selector, enabled) => {
+          const button = tile.querySelector(selector);
+          if (button instanceof HTMLButtonElement) button.disabled = !enabled;
+        };
+        enable('[data-c="open"]', state.canOpen);
+        enable('[data-c="ventilate"]', state.canVentilate);
+        enable('[data-c="close"]', state.canClose);
+        enable('[data-c="light"]', state.canLight);
+        tile.querySelector(".light")?.classList.toggle("on", state.light);
+        /** @param {string} selector @param {boolean} shown */
+        const show = (selector, shown) => {
+          const element = tile.querySelector(selector);
+          if (element instanceof HTMLElement) element.hidden = !shown;
+        };
+        show(".cmd", !state.canStop);
+        show(".stopbtn", state.canStop);
+        show(".ackbtn", state.canAcknowledge);
+      });
+      const sum = summary(views, t, now);
+      const pill = root.querySelector(".sum");
+      if (pill) {
+        pill.className = `sum ${sum.cls}`;
+        pill.textContent = sum.text;
+      }
+      root.querySelectorAll("[data-all]").forEach((button) => {
+        if (!(button instanceof HTMLButtonElement)) return;
+        const command = commandOf(button.dataset["all"]);
+        const call = command ? allCall(views, command, now) : null;
+        if (command === "acknowledge") button.hidden = !call;
+        else button.disabled = !call;
+      });
     }
 
     /** @param {Event} event */
     _click(event) {
-      const target = event.target instanceof Element ? event.target.closest("button") : null;
-      if (!target || !this._hass) return;
-      const acknowledge = target.dataset["acknowledge"];
-      if (acknowledge) {
-        void this._hass.callService("button", "press", { entity_id: acknowledge });
+      const hass = this._hass;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!hass || !target) return;
+      const now = Date.now();
+      /** @param {ServiceCall | null} call */
+      const run = (call) => {
+        if (call) void hass.callService(call.domain, call.service, call.data);
+      };
+      const head = target.closest("[data-all]");
+      if (head instanceof HTMLElement) {
+        const command = commandOf(head.dataset["all"]);
+        if (command) run(allCall(this._views, command, now));
         return;
       }
-      const entityId = target.dataset["moreInfo"];
-      if (entityId) {
+      const owner = target.closest("[data-i]");
+      const view = owner ? this._views[Number(owner.getAttribute("data-i"))] : undefined;
+      if (!owner || !view) return;
+      const command = commandOf(target.closest("[data-c]")?.getAttribute("data-c") ?? undefined);
+      if (command) {
+        run(serviceCall(view, command, now));
+        return;
+      }
+      if ((owner.classList.contains("door") || target.closest("[data-info]")) && view.moreInfo) {
+        const entityId = view.moreInfo;
         this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
       }
     }
@@ -476,7 +979,7 @@ function defineElements() {
     cards.customCards.push({
       type: CARD_TYPE,
       name: "Garage Door BLE",
-      description: "Up to 5 garage doors: state, position, light and open-door alarm.",
+      description: "Up to 6 garage doors drawn on a wall: state, position, light, open-door alarm and controls.",
       documentationURL: "https://github.com/janssen92/ha-garage-door-ble",
     });
   }

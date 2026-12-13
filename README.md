@@ -46,16 +46,29 @@ Notifications come from a blueprint: [`tor_offen.yaml`](blueprints/automation/ga
 The integration brings its own card and loads it itself, no resource to add:
 
 ```yaml
-type: custom:garage-door-ble-card   # up to 5 doors; without `devices` the first 5
+type: custom:garage-door-ble-card   # up to 6 doors; without `devices` the first 6
 devices: [<device id>, <device id>]  # optional, in this order
+# all optional, also in the card editor:
+title: Garage
+wall: brick                  # brick, plaster, wood
+wall_color: "#8c4a3c"        # colours as "#rrggbb" or [r, g, b]
+top_color: "#c9c9c4"         # strip above the doors
+floor_color: "#4a4f55"
+door_color: "#3a4048"
+door_style: sectional        # sectional, ribbed, cassette
+door_1: { content: car, color: "#c0392b" }  # none, car, retro, suv, van, bikes
 ```
 
-Per door: state, position, light, open-door level and an *Acknowledge* button during a warning or alarm. The card
-does not move doors; a door that is not paired yet shows its sensors only. Doors can be picked in the card
-editor; texts follow the language of your user profile. Right after installing, reload the page once (companion
-app: reset the frontend cache in its settings).
+The card draws the doors on a wall: the door leaf follows the position, a beacon above the door lights up while it
+moves (yellow), on a warning (orange) and an alarm (red), the light switches on in the garage, and at night (after
+sunset, `sun.sun`) the wall gets dark. Under each door: its state, *open*, *air* and *close* (each only when it would
+do something), a big *stop* while it moves, and *Acknowledge* during a warning or alarm. The head moves all doors
+that need it at once. A door that is not paired yet shows its sensors only. Up to 3 doors side by side on a narrow
+card (phone), up to 6 otherwise. Texts follow the language of your user profile. Right after installing, reload the
+page once (companion app: reset the frontend cache in its settings).
 
-A whole dashboard, built from the integration's devices (cards, alarm settings, operating data):
+A whole dashboard, built from the integration's devices: a tab with the card(s) and a logbook of the doors' events,
+and a tab with the alarm settings and operating data per door.
 *Settings → Dashboards → Add dashboard → New dashboard from scratch*, then in its raw configuration editor:
 
 ```yaml
@@ -97,6 +110,7 @@ uv sync
 uv run ruff check . && uv run ruff format --check .
 uv run sh scripts/mypy.sh
 npm ci && npm run typecheck && npm test   # the card
+npx playwright install chromium && npm run e2e   # the card in a browser, 1–6 doors on phone, tablet, desktop
 uv run pytest
 ```
 
