@@ -18,6 +18,7 @@ import {
   facade,
   rowWidth,
 } from "./garage-door-art.js";
+import { openPairing } from "./garage-door-pairing.js";
 import { TEXTS } from "./garage-door-texts.js";
 
 export const PLATFORM = "garage_door_ble";
@@ -68,7 +69,10 @@ const VENTILATION = 11;
 /**
  * The parts of Home Assistant's frontend objects that are used here.
  * @typedef {{ entity_id: string, device_id?: string | null, platform?: string, translation_key?: string | null }} RegistryEntity
- * @typedef {{ id: string, name?: string | null, name_by_user?: string | null }} RegistryDevice
+ * @typedef {{
+ *   id: string, name?: string | null, name_by_user?: string | null,
+ *   config_entries?: string[], primary_config_entry?: string | null,
+ * }} RegistryDevice
  * @typedef {{ state: string, attributes: Record<string, unknown> }} EntityState
  * @typedef {{
  *   entities: Record<string, RegistryEntity>,
@@ -76,10 +80,11 @@ const VENTILATION = 11;
  *   states: Record<string, EntityState>,
  *   language?: string,
  *   callService: (domain: string, service: string, data: Record<string, unknown>) => Promise<unknown>,
- * }} Hass
+ *   user?: { is_admin?: boolean },
+ * } & Omit<import("./garage-door-pairing.js").PairingHass, "language">} Hass
  */
 
-/** @typedef {{ deviceId: string, name: string, entities: Partial<Record<Role, string>> }} Door */
+/** @typedef {{ deviceId: string, entryId: string | null, name: string, entities: Partial<Record<Role, string>> }} Door */
 
 /**
  * One door as the card sees it.
@@ -99,6 +104,7 @@ const VENTILATION = 11;
  *   ventilation: string | null,
  *   acknowledge: string | null,
  *   moreInfo: string | null,
+ *   pairEntry: string | null,
  * }} DoorView
  */
 
@@ -130,7 +136,12 @@ export function findDoors(entities, devices) {
     let door = doors.get(deviceId);
     if (!door) {
       const device = devices[deviceId];
-      door = { deviceId, name: device?.name_by_user || device?.name || deviceId, entities: {} };
+      door = {
+        deviceId,
+        entryId: device?.primary_config_entry ?? device?.config_entries?.[0] ?? null,
+        name: device?.name_by_user || device?.name || deviceId,
+        entities: {},
+      };
       doors.set(deviceId, door);
     }
     door.entities[role] ??= entity.entity_id;
@@ -176,9 +187,10 @@ function time(value) {
  * What the card knows about one door.
  * @param {Door} door
  * @param {Record<string, EntityState>} states
+ * @param {boolean} [admin] whether the user may pair: a door without a cover has no key yet (sensors only)
  * @returns {DoorView}
  */
-export function doorView(door, states) {
+export function doorView(door, states, admin = false) {
   /** @param {Role} role */
   const state = (role) => {
     const id = door.entities[role];
@@ -216,6 +228,7 @@ export function doorView(door, states) {
     acknowledge:
       acknowledge && acknowledge.state !== "unavailable" ? door.entities.acknowledge_alarm ?? null : null,
     moreInfo: door.entities.cover ?? door.entities.position ?? null,
+    pairEntry: admin && door.entities.cover === undefined ? door.entryId : null,
   };
 }
 
@@ -252,6 +265,7 @@ export function escapeHtml(text) {
  *   canClose: boolean,
  *   canStop: boolean,
  *   canAcknowledge: boolean,
+ *   canPair: boolean,
  * }} DoorState
  */
 
@@ -312,6 +326,7 @@ export function doorState(view, t, now) {
     canClose: idle && p !== 0,
     canStop: view.cover !== null && view.moving,
     canAcknowledge: alerting && view.acknowledge !== null,
+    canPair: view.pairEntry !== null,
   };
 }
 
@@ -510,6 +525,7 @@ const STYLE = `
   button:hover:not(:disabled) { filter: brightness(1.15); }
   button:disabled { opacity: .3; cursor: default; }
   button.hot { background: var(--gd-alarm); color: #fff; }
+  button.pair { background: var(--primary-color, #03a9f4); color: #fff; }
   .all { display: flex; gap: 6px; }
   .all button { padding: 10px 16px; min-height: 42px; flex: 1; display: flex; align-items: center;
     justify-content: center; gap: 6px; white-space: nowrap; }
@@ -607,9 +623,10 @@ function renderTile(view, state, index, t) {
     <div class="name"><button class="info" data-info>${escapeHtml(view.name)}</button><button class="light${state.light ? " on" : ""}" data-c="light" title="${t.light}"${state.canLight ? "" : " disabled"}>💡</button></div>
     <div class="big">${escapeHtml(state.big)}</div>
     <div class="small"><span>${escapeHtml(state.small[0])}</span><span>${escapeHtml(state.small[1])}</span></div>
-    <div class="btns cmd"${state.canStop ? " hidden" : ""}>${button("open", "▲", t.open, state.canOpen)}${button("ventilate", "≋", t.ventilate, state.canVentilate)}${button("close", "▼", t.close, state.canClose)}</div>
+    <div class="btns cmd"${state.canStop || state.canPair ? " hidden" : ""}>${button("open", "▲", t.open, state.canOpen)}${button("ventilate", "≋", t.ventilate, state.canVentilate)}${button("close", "▼", t.close, state.canClose)}</div>
     <div class="btns stopbtn"${state.canStop ? "" : " hidden"}><button class="hot" data-c="stop">■<span class="lbl">${t.stop}</span></button></div>
     <div class="btns ackbtn"${state.canAcknowledge ? "" : " hidden"}><button class="hot" data-c="acknowledge">${t.acknowledge}</button></div>
+    <div class="btns pairbtn"${state.canPair ? "" : " hidden"}><button class="pair" data-pair>🔑<span class="lbl">${t.pair}</span></button></div>
   </div>`;
 }
 
@@ -847,7 +864,7 @@ function defineElements() {
       const root = this.shadowRoot;
       if (!hass || !root) return;
       const doors = selectDoors(findDoors(hass.entities, hass.devices), this._config.devices);
-      this._views = doors.map((door) => doorView(door, hass.states));
+      this._views = doors.map((door) => doorView(door, hass.states, hass.user?.is_admin === true));
       /** @type {CardModel} */
       const model = {
         views: this._views,
@@ -909,7 +926,8 @@ function defineElements() {
           const element = tile.querySelector(selector);
           if (element instanceof HTMLElement) element.hidden = !shown;
         };
-        show(".cmd", !state.canStop);
+        show(".cmd", !state.canStop && !state.canPair);
+        show(".pairbtn", state.canPair);
         show(".stopbtn", state.canStop);
         show(".ackbtn", state.canAcknowledge);
       });
@@ -947,6 +965,10 @@ function defineElements() {
       const owner = target.closest("[data-i]");
       const view = owner ? this._views[Number(owner.getAttribute("data-i"))] : undefined;
       if (!owner || !view) return;
+      if (target.closest("[data-pair]") && view.pairEntry) {
+        openPairing(hass, view.pairEntry, view.name);
+        return;
+      }
       const command = commandOf(target.closest("[data-c]")?.getAttribute("data-c") ?? undefined);
       if (command) {
         run(serviceCall(view, command, now));

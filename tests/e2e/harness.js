@@ -5,13 +5,17 @@ import "../../custom_components/garage_door_ble/frontend/garage-door-ble-card.js
 /** @typedef {import("../../custom_components/garage_door_ble/frontend/garage-door-ble-card.js").Hass} Hass */
 /** @typedef {import("../../custom_components/garage_door_ble/frontend/garage-door-ble-card.js").EntityState} EntityState */
 
+/** @typedef {Pick<Hass, "entities" | "devices" | "states" | "language">} Home */
+
 /**
- * Registry and states of n doors, all closed and paired; `states` overrides single states.
+ * Registry and states of n doors, all closed and paired except the `unpaired` ones (sensors only, no cover);
+ * `states` overrides single states.
  * @param {number} n
  * @param {Record<string, EntityState>} states
- * @returns {Omit<Hass, "callService">}
+ * @param {number[]} [unpaired]
+ * @returns {Home}
  */
-export function fakeHome(n, states) {
+export function fakeHome(n, states, unpaired = []) {
   /** @type {Hass["entities"]} */
   const entities = {};
   /** @type {Hass["devices"]} */
@@ -20,13 +24,13 @@ export function fakeHome(n, states) {
   const all = { "sun.sun": { state: "above_horizon", attributes: {} } };
   for (let i = 1; i <= n; i++) {
     const device = `d${i}`;
-    devices[device] = { id: device, name: `Tor ${i}` };
+    devices[device] = { id: device, name: `Tor ${i}`, config_entries: [`entry_${i}`], primary_config_entry: `entry_${i}` };
     /** @param {string} id @param {string | null} key @param {string} state @param {Record<string, unknown>} [attributes] */
     const add = (id, key, state, attributes = {}) => {
       entities[id] = { entity_id: id, device_id: device, platform: "garage_door_ble", translation_key: key };
       all[id] = { state, attributes };
     };
-    add(`cover.tor_${i}`, null, "closed", { current_position: 0 });
+    if (!unpaired.includes(i)) add(`cover.tor_${i}`, null, "closed", { current_position: 0 });
     add(`light.tor_${i}`, "light", "off");
     add(`sensor.tor_${i}_stufe`, "open_level", "closed", { since: null, acknowledged: false });
     add(`button.tor_${i}_lueften`, "ventilation", "unknown");
@@ -38,32 +42,64 @@ export function fakeHome(n, states) {
 const win = window;
 win.calls = [];
 win.events = [];
+win.api = [];
+win.answers = [];
+win.app = [];
+
+const PAIR = "component.garage_door_ble.config";
+/** The integration's texts as `frontend/get_translations` sends them (an excerpt). */
+const RESOURCES = {
+  [`${PAIR}.step.pair.title`]: "Pair {name}",
+  [`${PAIR}.step.pair.description`]: "Put the drive in **pairing mode**: menu `19`, not `04`.{error}",
+  [`${PAIR}.error.qr_wrong_drive`]: "This QR code belongs to another drive.",
+  [`${PAIR}.abort.paired`]: "Paired.",
+};
 
 /** @type {(HTMLElement & { setConfig(config: unknown): void, hass: Hass }) | undefined} */
 let card;
-/** @type {Omit<Hass, "callService">} */
+/** @type {Home} */
 let home;
+/** @type {MountOptions} */
+let options = {};
 
-/** @param {Omit<Hass, "callService">} value @returns {Hass} */
+/**
+ * A fake Home Assistant: services and API calls are recorded; the pairing flow answers with `window.answers`,
+ * else it pairs. With `app`, the companion app's messages are recorded in `window.app`.
+ * @param {Home} value
+ * @returns {Hass}
+ */
 const hass = (value) => ({
   ...value,
+  user: { is_admin: options.admin ?? true },
   callService: async (domain, service, data) => {
     win.calls.push({ domain, service, data });
   },
+  callApi: async (method, path, data) => {
+    win.api.push({ method, path, data: data ?? null });
+    if (method === "DELETE") return null;
+    if (path === "config/config_entries/flow") return { type: "form", step_id: "pair", flow_id: "f1", errors: null };
+    return win.answers.shift() ?? { type: "abort", reason: "paired" };
+  },
+  callWS: async () => ({ resources: RESOURCES }),
+  ...(options.app
+    ? { auth: { external: { config: { hasBarCodeScanner: 1 }, fireMessage: (message) => void win.app.push(message) } } }
+    : {}),
 });
 
 /**
  * @param {number} n doors
  * @param {Record<string, unknown>} [config]
  * @param {Record<string, EntityState>} [states]
+ * @param {MountOptions} [mountOptions]
  */
-function mount(n, config = {}, states = {}) {
+function mount(n, config = {}, states = {}, mountOptions = {}) {
+  options = mountOptions;
   card = /** @type {NonNullable<typeof card>} */ (document.createElement("garage-door-ble-card"));
   card.addEventListener("hass-more-info", (event) => {
     win.events.push(/** @type {CustomEvent<{ entityId: string }>} */ (event).detail.entityId);
   });
   card.setConfig({ type: "custom:garage-door-ble-card", ...config });
-  home = fakeHome(n, states);
+  home = fakeHome(n, states, options.unpaired);
   card.hass = hass(home);
   document.getElementById("slot")?.replaceChildren(card);
 }

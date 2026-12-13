@@ -63,7 +63,7 @@ The card draws the doors on a wall: the door leaf follows the position, a beacon
 moves (yellow), on a warning (orange) and an alarm (red), the light switches on in the garage, and at night (after
 sunset, `sun.sun`) the wall gets dark. Under each door: its state, *open*, *air* and *close* (each only when it would
 do something), a big *stop* while it moves, and *Acknowledge* during a warning or alarm. The head moves all doors
-that need it at once. A door that is not paired yet shows its sensors only. Up to 3 doors side by side on a narrow
+that need it at once. A door that is not paired yet shows its sensors only, and admins get a *Pair* button there (see below). Up to 3 doors side by side on a narrow
 card (phone), up to 6 otherwise. Texts follow the language of your user profile. Right after installing, reload the
 page once (companion app: reset the frontend cache in its settings).
 
@@ -100,6 +100,10 @@ with or without this integration. Controlling it needs the pairing key. Details 
 The drive accepts only **one** pairing by QR code. If the BlueSecur app is already paired, do a Bluetooth reset
 first (the setup dialog explains it, details in [docs/drive.md](docs/drive.md)). Then enter the text of the QR
 code on the drive within the 5-minute pairing window.
+
+A drive set up with sensors only can be paired later from the card: *Pair* opens a dialog that scans the QR code
+with the companion app's scanner, or with the browser's camera (HTTPS and a browser with barcode detection), or takes
+the pasted text. It runs the same step as *Reconfigure* in the integration's settings.
 
 ## Development
 

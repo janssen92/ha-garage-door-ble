@@ -60,7 +60,7 @@ Die Karte zeichnet die Tore in eine Wand: Das Torblatt folgt der Position, über
 während der Fahrt (gelb), bei Warnung (orange) und Alarm (rot), in der Garage geht das Licht an, und nachts (nach
 Sonnenuntergang, `sun.sun`) wird die Wand dunkel. Unter jedem Tor: Zustand, *Auf*, *Lüften* und *Zu* (jeweils nur,
 wenn es etwas bewirkt), während der Fahrt ein großes *Stopp*, und bei Warnung oder Alarm *Quittieren*. Der Kopf fährt
-alle betroffenen Tore auf einmal. Ein noch nicht gekoppeltes Tor zeigt nur seine Sensoren. Auf schmalen Karten
+alle betroffenen Tore auf einmal. Ein noch nicht gekoppeltes Tor zeigt nur seine Sensoren, Admins sehen dort *Koppeln* (siehe unten). Auf schmalen Karten
 (Handy) bis zu 3 Tore nebeneinander, sonst bis zu 6. Die Texte folgen der Sprache im Benutzerprofil. Direkt nach der
 Installation die Seite einmal neu laden (Companion-App: in deren Einstellungen den Frontend-Cache zurücksetzen).
 
@@ -97,6 +97,11 @@ oder ohne diese Integration. Steuern lässt es sich nur mit dem Tor-Schlüssel. 
 Der Antrieb nimmt per QR-Code nur **eine** Kopplung an. Ist die BlueSecur-App schon gekoppelt, zuerst einen
 Bluetooth-Reset machen (der Einrichtungsdialog erklärt ihn, Details in [docs/drive.md](docs/drive.md)).
 Dann den Text des QR-Codes am Antrieb innerhalb des 5-minütigen Kopplungsfensters eingeben.
+
+Ein nur mit Sensoren eingerichteter Antrieb lässt sich später direkt auf der Karte koppeln: *Koppeln* öffnet einen
+Dialog, der den QR-Code mit dem Scanner der Companion-App oder der Kamera des Browsers liest (HTTPS und ein Browser mit
+Barcode-Erkennung) oder den eingefügten Text nimmt. Es ist derselbe Schritt wie *Neu konfigurieren* in den
+Einstellungen der Integration.
 
 ## Herkunft und Lizenz
 

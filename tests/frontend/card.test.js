@@ -65,8 +65,8 @@ const ENTITIES = Object.fromEntries([
 ]);
 
 const DEVICES = {
-  d1: { id: "d1", name: "Tor 1", name_by_user: null },
-  d2: { id: "d2", name: "Tor 2", name_by_user: "Tor 2 (links)" },
+  d1: { id: "d1", name: "Tor 1", name_by_user: null, config_entries: ["e1"], primary_config_entry: "e1" },
+  d2: { id: "d2", name: "Tor 2", name_by_user: "Tor 2 (links)", config_entries: ["e2", "other"], primary_config_entry: null },
   d10: { id: "d10", name: "Tor 10" },
 };
 
@@ -103,6 +103,7 @@ function view(changes = {}) {
     ventilation: "button.t1_air",
     acknowledge: "button.t1_ack",
     moreInfo: "cover.t1",
+    pairEntry: null,
     ...changes,
   };
 }
@@ -145,12 +146,20 @@ describe("findDoors", () => {
   it("falls back to the device ID without a device entry", () => {
     const [door] = findDoors(Object.fromEntries([entity("sensor.x", "dx", "position")]), {});
     assert.equal(door?.name, "dx");
+    assert.equal(door?.entryId, null);
+  });
+
+  it("knows each door's config entry, the primary one first", () => {
+    assert.deepEqual(
+      doors.map((door) => door.entryId),
+      ["e1", "e2", null],
+    );
   });
 });
 
 describe("selectDoors", () => {
   /** @type {Door[]} */
-  const doors = ["a", "b", "c", "d", "e", "f", "g"].map((id) => ({ deviceId: id, name: id, entities: {} }));
+  const doors = ["a", "b", "c", "d", "e", "f", "g"].map((id) => ({ deviceId: id, entryId: null, name: id, entities: {} }));
 
   it("takes the first six without configuration", () => {
     assert.equal(MAX_DOORS, 6);
@@ -245,10 +254,17 @@ describe("doorView", () => {
     assert.equal(doorView(door1, { "light.tor_1_licht": s("unknown") }).light, null);
   });
 
+  it("offers pairing to admins for a door without a cover (sensors only)", () => {
+    assert.equal(doorView(door2, {}, true).pairEntry, "e2");
+    assert.equal(doorView(door2, {}).pairEntry, null, "not for other users");
+    assert.equal(doorView(door1, { "cover.tor_1": s("unavailable") }, true).pairEntry, null, "a paired door out of reach");
+    assert.equal(doorView({ deviceId: "x", entryId: null, name: "x", entities: {} }, {}, true).pairEntry, null);
+  });
+
   it("opens the position on click for a sensors-only door", () => {
     assert.equal(doorView(door2, {}).moreInfo, "sensor.tor_2_position");
     assert.equal(doorView(door1, {}).moreInfo, "cover.tor_1");
-    assert.equal(doorView({ deviceId: "x", name: "x", entities: {} }, {}).moreInfo, null);
+    assert.equal(doorView({ deviceId: "x", entryId: null, name: "x", entities: {} }, {}).moreInfo, null);
   });
 });
 
@@ -586,6 +602,15 @@ describe("renderCard", () => {
     assert.match(html, /style="width:67\.\d+%"/);
   });
 
+  it("offers pairing instead of the controls where an admin can pair", () => {
+    const html = renderCard(model({ views: [view({ paired: false, cover: null, pairEntry: "e1" })] }));
+    assert.match(html, /class="btns cmd" hidden/);
+    assert.match(html, /class="btns pairbtn"><button class="pair" data-pair>🔑<span class="lbl">Koppeln</);
+    assert.match(renderCard(model({})), /class="btns pairbtn" hidden/);
+    assert.equal(doorState(view({ pairEntry: "e1" }), de, NOW).canPair, true);
+    assert.equal(doorState(view(), de, NOW).canPair, false);
+  });
+
   it("puts the state on each door", () => {
     const html = renderCard(model({ views: [view({ position: 50, moving: true, direction: "up" })] }));
     assert.match(html, new RegExp(`<g class="door moving up stoppable" data-i="0" style="--lift:${LIFT / 2}"`));
@@ -640,7 +665,7 @@ describe("dashboardConfig", () => {
 
   it("puts six doors per card with a logbook, and settings per door in a second tab", () => {
     /** @type {Door[]} */
-    const others = Array.from({ length: 6 }, (_, i) => ({ deviceId: `e${i}`, name: `Tor ${i}`, entities: {} }));
+    const others = Array.from({ length: 6 }, (_, i) => ({ deviceId: `e${i}`, entryId: null, name: `Tor ${i}`, entities: {} }));
     const config = dashboardConfig([first, ...others], texts("de"));
     assert.equal(config.title, "Garage");
     assert.deepEqual(

@@ -9,8 +9,9 @@ import { expect, test } from "@playwright/test";
  * @param {number} n
  * @param {Record<string, unknown>} [config]
  * @param {Record<string, EntityState>} [states]
+ * @param {MountOptions} [options]
  */
-async function mount(page, n, config = {}, states = {}) {
+async function mount(page, n, config = {}, states = {}, options = {}) {
   /** @type {string[]} */
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -19,7 +20,10 @@ async function mount(page, n, config = {}, states = {}) {
   });
   await page.goto("/tests/e2e/harness.html");
   await page.waitForFunction(() => "mount" in window);
-  await page.evaluate(([n, config, states]) => window.mount(n, config, states), /** @type {const} */ ([n, config, states]));
+  await page.evaluate(
+    ([n, config, states, options]) => window.mount(n, config, states, options),
+    /** @type {const} */ ([n, config, states, options]),
+  );
   await expect(page.locator(".tile")).toHaveCount(n);
   return errors;
 }
@@ -200,5 +204,110 @@ test.describe("controls", () => {
     for (const command of ["open", "ventilate", "close", "light"]) {
       await expect(page.locator(`[data-c="${command}"]`)).toBeDisabled();
     }
+  });
+});
+
+test.describe("pairing", () => {
+  const QR = "test-qr-text-not-a-real-one";
+
+  test("an admin pairs a sensors-only door by pasting the QR text", async ({ page }, info) => {
+    /** @type {string[]} */
+    const console = [];
+    page.on("console", (message) => console.push(message.text()));
+    await mount(page, 2, {}, {}, { unpaired: [2] });
+    const tile = page.locator('.tile[data-i="1"]');
+    await expect(page.locator('.tile[data-i="0"] .pairbtn')).toBeHidden();
+    await expect(tile.locator(".cmd")).toBeHidden();
+    await tile.locator("[data-pair]").click();
+
+    const dialog = page.locator("garage-door-ble-pairing");
+    await expect(dialog.locator("h2")).toHaveText("Tor 2: Koppeln");
+    await expect(dialog.locator(".help strong")).toHaveText("pairing mode");
+    await expect(dialog.locator(".help code").first()).toHaveText("19");
+    await expect.poll(() => page.evaluate(() => window.api)).toEqual([
+      { method: "POST", path: "config/config_entries/flow", data: { handler: "garage_door_ble", entry_id: "entry_2" } },
+    ]);
+    await page.screenshot({ path: info.outputPath("pairing.png") });
+
+    await page.evaluate(() => window.answers.push({ type: "form", step_id: "pair", flow_id: "f1", errors: { base: "qr_wrong_drive" } }));
+    const input = dialog.locator("input");
+    await expect(input).toHaveAttribute("type", "password");
+    await input.fill(` ${QR} `);
+    await dialog.locator("button.pair").click();
+    await expect(dialog.locator(".msg")).toHaveText("This QR code belongs to another drive.");
+    await expect(dialog.locator(".msg")).toHaveClass(/error/);
+    await expect(input).toHaveValue("");
+
+    await input.fill(QR);
+    await input.press("Enter");
+    await expect(dialog.locator(".msg")).toHaveText("Paired.");
+    await expect(dialog.locator("form")).toBeHidden();
+    await page.screenshot({ path: info.outputPath("paired.png") });
+    await dialog.locator("button.close").click();
+    await expect(dialog).toHaveCount(0);
+
+    const api = await page.evaluate(() => window.api);
+    expect(api.slice(1)).toEqual([
+      { method: "POST", path: "config/config_entries/flow/f1", data: { qr_text: QR } },
+      { method: "POST", path: "config/config_entries/flow/f1", data: { qr_text: QR } },
+    ]);
+    expect(console.filter((text) => text.includes(QR))).toEqual([]);
+  });
+
+  test("cancelling ends the flow, and only admins can pair", async ({ page }) => {
+    await mount(page, 1, {}, {}, { unpaired: [1] });
+    await page.locator("[data-pair]").click();
+    const dialog = page.locator("garage-door-ble-pairing");
+    await expect.poll(() => page.evaluate(() => window.api.length)).toBe(1);
+    await dialog.locator("h2").click();
+    await expect(dialog).toHaveCount(1);
+    await dialog.click({ position: { x: 3, y: 3 } });
+    await expect(dialog).toHaveCount(0);
+    expect((await page.evaluate(() => window.api)).at(-1)).toEqual({
+      method: "DELETE",
+      path: "config/config_entries/flow/f1",
+      data: null,
+    });
+
+    await mount(page, 1, {}, {}, { unpaired: [1], admin: false });
+    await expect(page.locator(".pairbtn")).toBeHidden();
+    await expect(page.locator(".cmd")).toBeVisible();
+  });
+
+  test("in the companion app, its scanner reads the code", async ({ page }) => {
+    await mount(page, 1, {}, {}, { unpaired: [1], app: true });
+    // Home Assistant's own handler of the app's messages, which has to keep getting them.
+    await page.evaluate(() => {
+      window.events = [];
+      window.externalBus = (message) => void window.events.push(JSON.stringify(message));
+    });
+    await page.locator("[data-pair]").click();
+    const dialog = page.locator("garage-door-ble-pairing");
+    await expect.poll(() => page.evaluate(() => window.api.length)).toBe(1);
+    await dialog.locator("button.scan").click();
+    await expect(dialog.locator(".msg")).toHaveText("Scan in der App …");
+
+    /** @param {string} rawValue @param {string} format */
+    const scan = (rawValue, format) =>
+      page.evaluate(
+        ([rawValue, format]) =>
+          window.externalBus?.({ type: "command", id: 7, command: "bar_code/scan_result", payload: { rawValue, format } }),
+        [rawValue, format],
+      );
+    await scan("4006381333931", "ean_13");
+    await scan(QR, "qr_code");
+    await expect(dialog.locator(".msg")).toHaveText("Paired.");
+
+    const app = await page.evaluate(() => window.app);
+    expect(app.map((message) => message["type"])).toEqual(["bar_code/scan", "bar_code/notify", "bar_code/close"]);
+    expect((await page.evaluate(() => window.api)).at(-1)).toEqual({
+      method: "POST",
+      path: "config/config_entries/flow/f1",
+      data: { qr_text: QR },
+    });
+    expect(await page.evaluate(() => window.events.length)).toBe(2);
+    await scan("late", "qr_code");
+    expect(await page.evaluate(() => window.events.length)).toBe(3);
+    expect((await page.evaluate(() => window.api)).length).toBe(2);
   });
 });
