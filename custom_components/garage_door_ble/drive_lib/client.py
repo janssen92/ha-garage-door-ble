@@ -58,6 +58,23 @@ _LINK_POLL_INTERVAL = 0.1
 ENCRYPTED_ACK_TIMEOUT = 20.0
 
 
+async def _finish(cleanup: Coroutine[Any, Any, None]) -> None:
+    """Runs `cleanup` to its end even if we are cancelled meanwhile (a command
+    pushing a background read aside), and only then passes the cancellation on.
+    Cut off halfway, the link would stay up until the drive drops it (~10 s) -
+    and the command that cancelled us would meet a drive still busy with it."""
+    task = asyncio.ensure_future(cleanup)
+    cancelled = False
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            cancelled = True
+    if cancelled:
+        raise asyncio.CancelledError
+    task.result()
+
+
 class DriveClient:
     def __init__(self, transport: BleTransport, on_log: Callable[[str], None] | None = None):
         self._transport = transport
@@ -76,11 +93,14 @@ class DriveClient:
                 await self._transport.start_notify(self._on_notify)
         except BaseException:
             # __aexit__ doesn't run if we fail here - don't leave the link open.
-            await self._disconnect()
+            await _finish(self._disconnect())
             raise
         return self
 
     async def __aexit__(self, *exc_info: object) -> None:
+        await _finish(self._close())
+
+    async def _close(self) -> None:
         try:
             await self._transport.stop_notify()
         except Exception as exc:

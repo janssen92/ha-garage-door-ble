@@ -480,3 +480,31 @@ async def test_read_service_data() -> None:
         asyncio.create_task(responder())
         result = await client.read_service_data(creds, timeout=2.0)
         assert result == {1: 1234, 0: 99, 7: 5555}
+
+
+async def test_cancelled_while_disconnecting_finishes_the_disconnect(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A command cancels a background read; cut off in the middle of leaving, the
+    link would stay up until the drive drops it, and the command would wait for it."""
+    transport = FakeTransport()
+    leaving = asyncio.Event()
+    left = asyncio.Event()
+
+    async def _slow_disconnect() -> None:
+        leaving.set()
+        await asyncio.sleep(0.05)
+        transport._connected = False
+        left.set()
+
+    monkeypatch.setattr(transport, "disconnect", _slow_disconnect)
+
+    async def read() -> None:
+        async with DriveClient(transport):
+            pass
+
+    task = asyncio.create_task(read())
+    await leaving.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert left.is_set()
+    assert not transport.is_connected

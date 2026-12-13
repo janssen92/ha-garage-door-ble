@@ -51,9 +51,13 @@ CHANNEL_VENTILATION: Final = 3  # partial opening = ventilation position
 CHANNEL_OPEN: Final = 4
 CHANNEL_CLOSE: Final = 5
 
-# After a command has been sent, the door's position must change within this
+# After a command has been sent, the run must show (position or status) within this
 # many seconds, otherwise the command counts as not carried out.
 START_CONFIRM_TIMEOUT: Final = 10.0
+# A command sent without error after which the door still stands this long is
+# sent once more (seen live: the first "close" shortly after a run was not taken).
+# The run shows in the status packet within ~1.5 s.
+START_RETRY_AFTER: Final = 5.0
 # A stop waits at most this long for the run to be confirmed, then it is dropped.
 STOP_CONFIRM_TIMEOUT: Final = 10.0
 # Right before the impulse goes out, the door must still run: its position

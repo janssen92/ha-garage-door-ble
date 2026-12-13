@@ -75,6 +75,7 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         self.direction = 0  # +1 opening, -1 closing, 0 unknown/idle
         self._cancel_recheck: CALLBACK_TYPE | None = None
         self._status_moving = False  # the status packet's in_action flag
+        self._status_moving_time = 0.0
         self._run_scan: asyncio.Task[None] | None = None
 
     @property
@@ -111,6 +112,13 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
     def position_time(self) -> float:
         """time.monotonic() of the last position change, 0 if none seen yet."""
         return self._position_time
+
+    @property
+    def status_moving_time(self) -> float:
+        """time.monotonic() of the last status packet that reported a run, 0 if none.
+        A repeated packet is reported only once: one received after a command
+        means a run that started after it."""
+        return self._status_moving_time
 
     @property
     def status_fresh(self) -> bool:
@@ -152,6 +160,8 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
     def _follow_status(self, moving: bool) -> None:
         """A run starts: scan along. It ended: one more scan for the final position."""
         was_moving, self._status_moving = self._status_moving, moving
+        if moving:
+            self._status_moving_time = self._short_packet_time
         if moving and not was_moving:
             self.async_follow_run()
         elif was_moving and not moving:

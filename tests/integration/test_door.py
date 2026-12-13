@@ -29,6 +29,7 @@ from custom_components.garage_door_ble.const import (
     MENU_AFTERGLOW,
     RUN_SCAN_DURATION,
 )
+from custom_components.garage_door_ble.coordinator import DriveCoordinator
 from custom_components.garage_door_ble.door import (
     Command,
     Decision,
@@ -148,6 +149,7 @@ async def drive(
 ) -> AsyncIterator[Drive]:
     monkeypatch.setattr(door_module, "START_CONFIRM_TIMEOUT", 0.2)
     monkeypatch.setattr(door_module, "STOP_CONFIRM_TIMEOUT", 0.2)
+    monkeypatch.setattr(door_module, "START_RETRY_AFTER", 0.1)
     fake = Drive(hass)
 
     async def send(channel: int, still_wanted: Callable[[], bool] | None = None) -> bool:
@@ -204,6 +206,72 @@ async def test_door_that_does_not_start_is_reported(hass: HomeAssistant, drive: 
         await _cover(hass, "open_cover")
     assert err.value.translation_key == "not_started"
     assert state_of(hass, COVER).state == "closed"
+
+
+async def test_run_without_positions_keeps_the_commands_direction(hass: HomeAssistant, drive: Drive) -> None:
+    """Right after a restart a run may bring no positions at all, only the status
+    packet (seen live: "closed" for 8 s of an opening run)."""
+    drive.at(0)
+    await _settle(hass)
+    drive.reaction[CHANNEL_OPEN] = lambda: inject(hass, short_packet(position=0, moving=True))
+    await _cover(hass, "open_cover")  # taken: no "not_started"
+    await asyncio.sleep(0.3)  # past START_CONFIRM_TIMEOUT
+    await _settle(hass)
+    assert state_of(hass, COVER).state == "opening"
+    drive.at(100)
+    await _settle(hass)
+    assert state_of(hass, COVER).state == "open"
+
+
+async def test_once_the_positions_come_they_tell_the_direction(hass: HomeAssistant, drive: Drive) -> None:
+    drive.at(50)
+    await _settle(hass)
+    drive.reaction[CHANNEL_OPEN] = lambda: inject(hass, short_packet(position=50, moving=True))
+    await _cover(hass, "open_cover")
+    inject(hass, long_packet(position=48))  # e.g. someone reversed it with the remote control
+    await asyncio.sleep(0.3)
+    await _settle(hass)
+    assert state_of(hass, COVER).state == "closing"
+
+
+async def test_a_command_not_taken_is_sent_once_more(hass: HomeAssistant, drive: Drive) -> None:
+    """Seen live: the first "close" shortly after a run went out without error, the door stood."""
+    drive.at(100)
+    await _settle(hass)
+    close = asyncio.create_task(_cover(hass, "close_cover"))
+    while not drive.channels:
+        await asyncio.sleep(0.01)
+    drive.reaction[CHANNEL_CLOSE] = drive.runs(98, 95)  # the second one is taken
+    await close
+    assert drive.channels == [CHANNEL_CLOSE, CHANNEL_CLOSE]
+    assert state_of(hass, COVER).state == "closing"
+
+
+async def test_no_second_command_once_the_door_runs(hass: HomeAssistant, drive: Drive) -> None:
+    """During the run the same channel would stop the door: checked right before it goes out."""
+    drive.at(100)
+    await _settle(hass)
+    close = asyncio.create_task(_cover(hass, "close_cover"))
+    while not drive.channels:
+        await asyncio.sleep(0.01)
+    drive.release = asyncio.Event()  # the second one is still connecting ...
+    while len(drive.attempts) < 2:
+        await asyncio.sleep(0.01)
+    drive.runs(98)()  # ... when the first one turns out to be taken after all
+    drive.release.set()
+    await close
+    assert drive.channels == [CHANNEL_CLOSE]
+
+
+async def test_no_second_command_without_fresh_news(hass: HomeAssistant, drive: Drive) -> None:
+    """Without a fresh status packet it is not known that the door stands."""
+    drive.at(100)
+    await _settle(hass)
+    with patch.object(DriveCoordinator, "status_fresh", property(lambda self: False)):
+        with pytest.raises(HomeAssistantError) as err:
+            await _cover(hass, "close_cover")
+    assert err.value.translation_key == "not_started"
+    assert drive.channels == [CHANNEL_CLOSE]
 
 
 async def test_failed_send_leaves_the_state_alone(hass: HomeAssistant, drive: Drive) -> None:
@@ -419,9 +487,9 @@ async def test_stop_without_a_confirmed_run_is_dropped(hass: HomeAssistant, driv
     stop = asyncio.create_task(_cover(hass, "stop_cover"))
     drive.release.set()
     with pytest.raises(HomeAssistantError):
-        await close  # never started
+        await close  # never started, not even when sent once more
     await stop
-    assert drive.channels == [CHANNEL_CLOSE]
+    assert drive.channels == [CHANNEL_CLOSE, CHANNEL_CLOSE]  # no impulse
 
 
 async def test_ventilation(hass: HomeAssistant, drive: Drive) -> None:
