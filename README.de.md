@@ -47,8 +47,10 @@ type: custom:garage-door-ble-card   # bis zu 5 Tore; ohne `devices` die ersten 5
 devices: [<Geräte-ID>, <Geräte-ID>]  # optional, in dieser Reihenfolge
 ```
 
-Je Tor: Zustand, Position, Licht, Offen-Stufe und bei Warnung oder Alarm ein Knopf *Quittieren*. Ein noch nicht
-gekoppeltes Tor zeigt einen Link zum Koppeln. Die Karte fährt keine Tore.
+Je Tor: Zustand, Position, Licht, Offen-Stufe und bei Warnung oder Alarm ein Knopf *Quittieren*. Die Karte fährt
+keine Tore; ein noch nicht gekoppeltes Tor zeigt nur seine Sensoren. Die Tore lassen sich im Karten-Editor
+wählen; die Texte folgen der Sprache im Benutzerprofil. Direkt nach der Installation die Seite einmal neu laden
+(Companion-App: in deren Einstellungen den Frontend-Cache zurücksetzen).
 
 Ein ganzes Dashboard aus den Geräten der Integration (Karten, Alarm-Einstellungen, Betriebsdaten):
 *Einstellungen → Dashboards → Dashboard hinzufügen → Neues Dashboard von Grund auf*, dann im Rohkonfigurationseditor:
@@ -57,6 +59,11 @@ Ein ganzes Dashboard aus den Geräten der Integration (Karten, Alarm-Einstellung
 strategy:
   type: custom:garage-door-ble
 ```
+
+## Privatsphäre
+
+Der Antrieb sendet unverschlüsselt an jeden in Bluetooth-Reichweite, ob das Tor offen ist und wo es steht – mit
+oder ohne diese Integration. Steuern lässt es sich nur mit dem Tor-Schlüssel. Mehr in [SECURITY.md](SECURITY.md).
 
 ## Voraussetzungen
 

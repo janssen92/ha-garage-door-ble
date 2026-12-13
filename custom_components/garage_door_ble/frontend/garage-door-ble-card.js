@@ -70,7 +70,6 @@ const LEVELS = ["closed", "ventilating", "open", "warning", "alarm"];
  *   light: "on" | "off" | null,
  *   level: Level | null,
  *   acknowledge: string | null,
- *   paired: boolean,
  *   moreInfo: string | null,
  * }} DoorView
  */
@@ -175,7 +174,6 @@ export function doorView(door, states) {
     light: lightState === "on" || lightState === "off" ? lightState : null,
     level,
     acknowledge: canAcknowledge ? acknowledge : null,
-    paired: door.entities.cover !== undefined,
     moreInfo: door.entities.cover ?? door.entities.position ?? null,
   };
 }
@@ -185,7 +183,6 @@ const TEXTS = {
     title: "Garage doors",
     noDoors: "No garage doors of the integration Garage Door BLE found.",
     acknowledge: "Acknowledge",
-    sensorsOnly: "Sensors only – pair",
     light: "Light",
     settings: "Open-door alarm",
     operating: "Operating data",
@@ -204,7 +201,6 @@ const TEXTS = {
     title: "Garagentore",
     noDoors: "Keine Tore der Integration Garage Door BLE gefunden.",
     acknowledge: "Quittieren",
-    sensorsOnly: "Nur Sensoren – koppeln",
     light: "Licht",
     settings: "Tor-offen-Alarm",
     operating: "Betriebsdaten",
@@ -251,8 +247,6 @@ const LEVEL_COLORS = {
   alarm: "var(--error-color, #db4437)",
 };
 
-export const INTEGRATION_PAGE = `/config/integrations/integration/${PLATFORM}`;
-
 /**
  * @param {string} text
  * @returns {string}
@@ -285,7 +279,6 @@ function renderDoor(view, t) {
   if (view.acknowledge) {
     parts.push(`<button class="ack" data-acknowledge="${escapeHtml(view.acknowledge)}">${t.acknowledge}</button>`);
   }
-  if (!view.paired) parts.push(`<a class="pair" href="${INTEGRATION_PAGE}">${t.sensorsOnly}</a>`);
   parts.push(`</div>`);
   return parts.join("");
 }
@@ -304,7 +297,6 @@ const STYLE = `
   .light ha-icon { --mdc-icon-size: 20px; color: var(--secondary-text-color); }
   .ack { border: 1px solid var(--primary-color); color: var(--primary-color); background: none;
     border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; }
-  .pair { font-size: 0.8em; color: var(--primary-color); }
   .empty { color: var(--secondary-text-color); }
 `;
 
@@ -342,12 +334,32 @@ export function checkConfig(config) {
 }
 
 /**
+ * A row name without the door's name in front, as the card's title already says which door it is.
+ * @param {string | undefined} name
+ * @param {string} doorName
+ * @returns {string | undefined}
+ */
+export function shortName(name, doorName) {
+  const prefix = `${doorName} `;
+  return name?.startsWith(prefix) && name.length > prefix.length ? name.slice(prefix.length) : name;
+}
+
+/**
+ * The card's visual editor: Home Assistant builds it from this form.
+ * @returns {{ schema: Record<string, unknown>[] }}
+ */
+export function configForm() {
+  return { schema: [{ name: "devices", selector: { device: { multiple: true, filter: { integration: PLATFORM } } } }] };
+}
+
+/**
  * The dashboard the strategy builds: the card(s) on top, then the alarm settings and operating data per door.
  * @param {Door[]} doors
  * @param {Texts} t
+ * @param {Record<string, EntityState>} [states] for row names without the door's name
  * @returns {{ title: string, views: Record<string, unknown>[] }}
  */
-export function dashboardConfig(doors, t) {
+export function dashboardConfig(doors, t, states = {}) {
   /** @type {Record<string, unknown>[]} */
   const cards = [];
   if (!doors.length) cards.push({ type: "markdown", content: t.noDoors });
@@ -360,7 +372,15 @@ export function dashboardConfig(doors, t) {
     [OPERATING, t.operating],
   ])) {
     for (const door of doors) {
-      const entities = roles.flatMap((role) => door.entities[role] ?? []);
+      /** @type {(string | { entity: string, name: string })[]} */
+      const entities = [];
+      for (const role of roles) {
+        const entityId = door.entities[role];
+        if (!entityId) continue;
+        const name = states[entityId]?.attributes["friendly_name"];
+        const short = typeof name === "string" ? shortName(name, door.name) : undefined;
+        entities.push(short === undefined || short === name ? entityId : { entity: entityId, name: short });
+      }
       if (entities.length) cards.push({ type: "entities", title: `${door.name}: ${title}`, entities });
     }
   }
@@ -396,6 +416,10 @@ function defineElements() {
 
     getCardSize() {
       return 3;
+    }
+
+    static getConfigForm() {
+      return configForm();
     }
 
     static getStubConfig() {
@@ -438,7 +462,7 @@ function defineElements() {
      * @param {Hass} hass
      */
     static async generate(_config, hass) {
-      return dashboardConfig(findDoors(hass.entities, hass.devices), texts(hass.language));
+      return dashboardConfig(findDoors(hass.entities, hass.devices), texts(hass.language), hass.states);
     }
   }
 

@@ -4,14 +4,15 @@ import { describe, it } from "node:test";
 
 import {
   CARD_TYPE,
-  INTEGRATION_PAGE,
   checkConfig,
+  configForm,
   dashboardConfig,
   doorView,
   escapeHtml,
   findDoors,
   renderCard,
   selectDoors,
+  shortName,
   texts,
 } from "../../custom_components/garage_door_ble/frontend/garage-door-ble-card.js";
 
@@ -170,12 +171,10 @@ describe("doorView", () => {
     assert.equal(doorView(door1, { "light.tor_1_licht": s("unknown") }).light, null);
   });
 
-  it("tells a sensors-only door apart and opens the position on click", () => {
+  it("opens the position on click for a sensors-only door", () => {
     const view = doorView(door2, { "sensor.tor_2_position": s("0"), "sensor.tor_2_stufe": s("closed") });
-    assert.equal(view.paired, false);
     assert.equal(view.moreInfo, "sensor.tor_2_position");
     assert.equal(view.level, "closed");
-    assert.equal(doorView(door1, {}).paired, true);
     assert.equal(doorView(door1, {}).moreInfo, "cover.tor_1");
   });
 });
@@ -183,7 +182,7 @@ describe("doorView", () => {
 describe("renderCard", () => {
   const en = texts("en");
 
-  it("escapes names and shows level, light, acknowledge and the pairing hint", () => {
+  it("escapes names and shows level, light and acknowledge", () => {
     const html = renderCard(
       [
         {
@@ -193,7 +192,6 @@ describe("renderCard", () => {
           light: "on",
           level: "alarm",
           acknowledge: "button.ack",
-          paired: false,
           moreInfo: "sensor.p",
         },
       ],
@@ -205,7 +203,7 @@ describe("renderCard", () => {
     assert.match(html, />Alarm</);
     assert.match(html, /mdi:lightbulb-on/);
     assert.match(html, /data-acknowledge="button.ack"/);
-    assert.ok(html.includes(`href="${INTEGRATION_PAGE}"`));
+    assert.doesNotMatch(html, /href=/);
   });
 
   it("leaves out what is not there", () => {
@@ -218,15 +216,30 @@ describe("renderCard", () => {
           light: null,
           level: null,
           acknowledge: null,
-          paired: true,
           moreInfo: null,
         },
       ],
       texts("de-DE"),
     );
     assert.match(html, />Unbekannt</);
-    assert.doesNotMatch(html, /class="(level|light|ack|pair)"/);
+    assert.doesNotMatch(html, /class="(level|light|ack)"/);
     assert.match(html, /disabled/);
+  });
+
+  it("drops the door's name from the row names", () => {
+    const [door] = findDoors(ENTITIES, DEVICES);
+    assert.ok(door);
+    /** @type {Record<string, EntityState>} */
+    const states = {
+      "number.tor_1_warnung": { state: "2", attributes: { friendly_name: "Tor 1 Warnung nach" } },
+      "number.tor_1_alarm": { state: "5", attributes: { friendly_name: "Alarm nach" } },
+    };
+    const cards = dashboardConfig([door], texts("de"), states).views[0]?.["cards"];
+    assert.deepEqual(/** @type {unknown[]} */ (cards)[1], {
+      type: "entities",
+      title: "Tor 1: Tor-offen-Alarm",
+      entities: [{ entity: "number.tor_1_warnung", name: "Warnung nach" }, "number.tor_1_alarm"],
+    });
   });
 
   it("says so when there are no doors", () => {
@@ -271,6 +284,28 @@ describe("dashboardConfig", () => {
     assert.deepEqual(dashboardConfig([], texts("en")).views[0]?.["cards"], [
       { type: "markdown", content: texts("en").noDoors },
     ]);
+  });
+});
+
+describe("shortName", () => {
+  it("drops a leading door name", () => {
+    assert.equal(shortName("Tor 1 Lüften bis", "Tor 1"), "Lüften bis");
+  });
+
+  it("keeps a name that does not start with the door name, or is nothing but it", () => {
+    assert.equal(shortName("Tor 10 Lüften bis", "Tor 1"), "Tor 10 Lüften bis");
+    assert.equal(shortName("Tor 1", "Tor 1"), "Tor 1");
+    assert.equal(shortName(undefined, "Tor 1"), undefined);
+  });
+});
+
+describe("configForm", () => {
+  it("offers the integration's devices, several at once", () => {
+    const [field] = configForm().schema;
+    assert.deepEqual(field, {
+      name: "devices",
+      selector: { device: { multiple: true, filter: { integration: "garage_door_ble" } } },
+    });
   });
 });
 
