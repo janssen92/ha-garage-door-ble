@@ -142,3 +142,40 @@ export const TEXTS = {
     },
   },
 };
+
+/**
+ * @typedef {{
+ *   title: string, scan: string, camera: string, paste: string, pair: string, pairing: string, close: string,
+ *   cancel: string, noCamera: string, wrongCode: (format: string) => string, scanning: string,
+ * }} PairingTexts
+ */
+
+/** @type {Record<"en" | "de", PairingTexts>} */
+export const PAIRING_TEXTS = {
+  en: {
+    title: "Pair",
+    scan: "Scan QR code",
+    camera: "Point the camera at the QR code on the drive's nameplate.",
+    paste: "QR text",
+    pair: "Pair",
+    pairing: "Pairing … (keep the drive in pairing mode)",
+    close: "Close",
+    cancel: "Cancel",
+    noCamera: "No camera available. Scan the code with another app and paste its text.",
+    wrongCode: (format) => `That is a ${format}, not a QR code.`,
+    scanning: "Scanning in the app …",
+  },
+  de: {
+    title: "Koppeln",
+    scan: "QR-Code scannen",
+    camera: "Kamera auf den QR-Code auf dem Typenschild des Antriebs halten.",
+    paste: "QR-Text",
+    pair: "Koppeln",
+    pairing: "Koppelt … (Antrieb im Kopplungsmodus lassen)",
+    close: "Schließen",
+    cancel: "Abbrechen",
+    noCamera: "Keine Kamera verfügbar. Den Code mit einer anderen App scannen und den Text einfügen.",
+    wrongCode: (format) => `Das ist ein ${format}, kein QR-Code.`,
+    scanning: "Scan in der App …",
+  },
+};

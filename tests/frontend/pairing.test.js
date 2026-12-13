@@ -4,7 +4,6 @@ import { describe, it } from "node:test";
 
 import {
   DOMAIN,
-  PAIRING_TEXTS,
   flowOutcome,
   markdown,
   pairingTexts,
@@ -12,6 +11,7 @@ import {
   scannerOf,
   translation,
 } from "../../custom_components/garage_door_ble/frontend/garage-door-pairing.js";
+import { PAIRING_TEXTS } from "../../custom_components/garage_door_ble/frontend/garage-door-texts.js";
 
 const KEY = `component.${DOMAIN}.config`;
 /** @type {Record<string, string>} */
