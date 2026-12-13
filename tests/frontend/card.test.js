@@ -6,12 +6,14 @@ import {
   CARD_TYPE,
   INTEGRATION_PAGE,
   checkConfig,
+  configForm,
   dashboardConfig,
   doorView,
   escapeHtml,
   findDoors,
   renderCard,
   selectDoors,
+  shortName,
   texts,
 } from "../../custom_components/garage_door_ble/frontend/garage-door-ble-card.js";
 
@@ -229,6 +231,22 @@ describe("renderCard", () => {
     assert.match(html, /disabled/);
   });
 
+  it("drops the door's name from the row names", () => {
+    const [door] = findDoors(ENTITIES, DEVICES);
+    assert.ok(door);
+    /** @type {Record<string, EntityState>} */
+    const states = {
+      "number.tor_1_warnung": { state: "2", attributes: { friendly_name: "Tor 1 Warnung nach" } },
+      "number.tor_1_alarm": { state: "5", attributes: { friendly_name: "Alarm nach" } },
+    };
+    const cards = dashboardConfig([door], texts("de"), states).views[0]?.["cards"];
+    assert.deepEqual(/** @type {unknown[]} */ (cards)[1], {
+      type: "entities",
+      title: "Tor 1: Tor-offen-Alarm",
+      entities: [{ entity: "number.tor_1_warnung", name: "Warnung nach" }, "number.tor_1_alarm"],
+    });
+  });
+
   it("says so when there are no doors", () => {
     assert.match(renderCard([], en), /No garage doors/);
   });
@@ -271,6 +289,28 @@ describe("dashboardConfig", () => {
     assert.deepEqual(dashboardConfig([], texts("en")).views[0]?.["cards"], [
       { type: "markdown", content: texts("en").noDoors },
     ]);
+  });
+});
+
+describe("shortName", () => {
+  it("drops a leading door name", () => {
+    assert.equal(shortName("Tor 1 Lüften bis", "Tor 1"), "Lüften bis");
+  });
+
+  it("keeps a name that does not start with the door name, or is nothing but it", () => {
+    assert.equal(shortName("Tor 10 Lüften bis", "Tor 1"), "Tor 10 Lüften bis");
+    assert.equal(shortName("Tor 1", "Tor 1"), "Tor 1");
+    assert.equal(shortName(undefined, "Tor 1"), undefined);
+  });
+});
+
+describe("configForm", () => {
+  it("offers the integration's devices, several at once", () => {
+    const [field] = configForm().schema;
+    assert.deepEqual(field, {
+      name: "devices",
+      selector: { device: { multiple: true, filter: { integration: "garage_door_ble" } } },
+    });
   });
 });
 

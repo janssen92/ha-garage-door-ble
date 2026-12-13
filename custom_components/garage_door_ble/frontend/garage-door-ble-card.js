@@ -342,12 +342,32 @@ export function checkConfig(config) {
 }
 
 /**
+ * A row name without the door's name in front, as the card's title already says which door it is.
+ * @param {string | undefined} name
+ * @param {string} doorName
+ * @returns {string | undefined}
+ */
+export function shortName(name, doorName) {
+  const prefix = `${doorName} `;
+  return name?.startsWith(prefix) && name.length > prefix.length ? name.slice(prefix.length) : name;
+}
+
+/**
+ * The card's visual editor: Home Assistant builds it from this form.
+ * @returns {{ schema: Record<string, unknown>[] }}
+ */
+export function configForm() {
+  return { schema: [{ name: "devices", selector: { device: { multiple: true, filter: { integration: PLATFORM } } } }] };
+}
+
+/**
  * The dashboard the strategy builds: the card(s) on top, then the alarm settings and operating data per door.
  * @param {Door[]} doors
  * @param {Texts} t
+ * @param {Record<string, EntityState>} [states] for row names without the door's name
  * @returns {{ title: string, views: Record<string, unknown>[] }}
  */
-export function dashboardConfig(doors, t) {
+export function dashboardConfig(doors, t, states = {}) {
   /** @type {Record<string, unknown>[]} */
   const cards = [];
   if (!doors.length) cards.push({ type: "markdown", content: t.noDoors });
@@ -360,7 +380,15 @@ export function dashboardConfig(doors, t) {
     [OPERATING, t.operating],
   ])) {
     for (const door of doors) {
-      const entities = roles.flatMap((role) => door.entities[role] ?? []);
+      /** @type {(string | { entity: string, name: string })[]} */
+      const entities = [];
+      for (const role of roles) {
+        const entityId = door.entities[role];
+        if (!entityId) continue;
+        const name = states[entityId]?.attributes["friendly_name"];
+        const short = typeof name === "string" ? shortName(name, door.name) : undefined;
+        entities.push(short === undefined || short === name ? entityId : { entity: entityId, name: short });
+      }
       if (entities.length) cards.push({ type: "entities", title: `${door.name}: ${title}`, entities });
     }
   }
@@ -396,6 +424,10 @@ function defineElements() {
 
     getCardSize() {
       return 3;
+    }
+
+    static getConfigForm() {
+      return configForm();
     }
 
     static getStubConfig() {
@@ -438,7 +470,7 @@ function defineElements() {
      * @param {Hass} hass
      */
     static async generate(_config, hass) {
-      return dashboardConfig(findDoors(hass.entities, hass.devices), texts(hass.language));
+      return dashboardConfig(findDoors(hass.entities, hass.devices), texts(hass.language), hass.states);
     }
   }
 

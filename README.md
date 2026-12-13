@@ -51,7 +51,9 @@ devices: [<device id>, <device id>]  # optional, in this order
 ```
 
 Per door: state, position, light, open-door level and an *Acknowledge* button during a warning or alarm. A door
-that is not paired yet shows a link to pairing. The card does not move doors.
+that is not paired yet shows a link to pairing. The card does not move doors. Doors can be picked in the card
+editor; texts follow the language of your user profile. Right after installing, reload the page once (companion
+app: reset the frontend cache in its settings).
 
 A whole dashboard, built from the integration's devices (cards, alarm settings, operating data):
 *Settings → Dashboards → Add dashboard → New dashboard from scratch*, then in its raw configuration editor:
@@ -60,6 +62,11 @@ A whole dashboard, built from the integration's devices (cards, alarm settings, 
 strategy:
   type: custom:garage-door-ble
 ```
+
+## Privacy
+
+The drive broadcasts whether the door is open, and its position, unencrypted to anyone in Bluetooth range –
+with or without this integration. Controlling it needs the pairing key. Details in [SECURITY.md](SECURITY.md).
 
 ## Requirements
 

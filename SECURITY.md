@@ -32,6 +32,12 @@ These follow from how the drive works and are not treated as vulnerabilities:
   that the state model rejects or ignores. Commands themselves are authenticated with the pairing key; a
   faked advertisement can't make the integration send anything the user did not ask for. Don't rely on
   the open-door alarm as a security system.
+- **Anyone in Bluetooth range can see the door's state.** The drive broadcasts its status, and its position
+  on an active scan, unencrypted to everybody; the BlueSecur app relies on that. Any phone with a Bluetooth
+  scanner nearby can tell whether a door is open and when it moves, and the drive's fixed Bluetooth address
+  makes it recognisable over time. This integration only reads what is broadcast anyway. Controlling the
+  door still needs the pairing key. The only way to stop the broadcast is to switch the drive's Bluetooth
+  off, which also ends the app and this integration.
 - **Stop is an impulse.** The drive has no separate stop channel, and on a resting door the impulse starts
   a run. The integration sends it only while the door is seen moving and not about to arrive; a faked or
   lost advertisement can defeat that check (see above).
