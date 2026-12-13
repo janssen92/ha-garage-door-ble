@@ -311,7 +311,8 @@ class DriveConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_choose(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return self.async_show_menu(
             step_id="choose",
-            menu_options=["pair", "sensors_only"],
+            # Sensors first: it shows the radio link works before the 5-minute pairing window; the card pairs later.
+            menu_options=["sensors_only", "pair"],
             description_placeholders={"name": self._default_title(), "address": self._address or ""},
         )
 

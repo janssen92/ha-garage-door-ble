@@ -3,7 +3,7 @@
     "flow_title": "{name}",
     "step": {
       "user": {
-        "description": "Found {count} drive(s) with BlueSecur that are not set up yet.\n\nThe easiest way to tell which one is your door: choose **Identify by moving the door**, then open or close that door with its remote control or wall button. Home Assistant picks the drive that reports the movement.\n\nAfterwards you choose: pair it to control the door (needs the QR code on the drive's nameplate), or only show its state.",
+        "description": "Found {count} drive(s) with BlueSecur that are not set up yet.\n\nThe easiest way to tell which one is your door: choose **Identify by moving the door**, then open or close that door with its remote control or wall button. Home Assistant picks the drive that reports the movement.\n\nAfterwards you choose: first only show its state and pair it later on the garage door card (recommended), or pair it right away to control the door (needs the QR code on the drive's nameplate).",
         "menu_options": {
           "identify": "Identify by moving the door",
           "pick": "Choose from the list (by Bluetooth address)"
@@ -26,10 +26,10 @@
         }
       },
       "choose": {
-        "description": "{name} ({address})\n\n- **Pair**: control the door from Home Assistant, plus everything below. Needs the text of the QR code on the drive's nameplate and the drive in pairing mode.\n- **Sensors only**: position, movement, warnings and the \"door open\" alarm, read from what the drive broadcasts. No control; pair later via Reconfigure.",
+        "description": "{name} ({address})\n\n- **Sensors only** (recommended to start): position, movement, warnings and the \"door open\" alarm, read from what the drive broadcasts. This shows that the drive's signal reaches Home Assistant. Then pair it with the **Pair** button on the garage door card: it scans the QR code with the companion app or the camera. Reconfigure in the integration's settings works too.\n- **Pair now**: control the door from Home Assistant, plus everything above. Needs the text of the QR code on the drive's nameplate and the drive in pairing mode.",
         "menu_options": {
-          "pair": "Pair (control the door)",
-          "sensors_only": "Sensors only (pair later via reconfigure)"
+          "sensors_only": "Sensors only, pair later on the card (recommended)",
+          "pair": "Pair now (control the door)"
         }
       },
       "pair": {
