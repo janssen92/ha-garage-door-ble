@@ -187,9 +187,16 @@ test.describe("controls", () => {
     await expect(page.locator(".wrap")).toHaveClass(/night/);
   });
 
-  test("an unpaired door has no controls", async ({ page }) => {
+  test("the door's name opens its details, also from the keyboard", async ({ page }) => {
+    await mount(page, 1);
+    await page.locator(".name .info").focus();
+    await page.keyboard.press("Enter");
+    expect(await page.evaluate(() => window.events)).toEqual(["cover.tor_1"]);
+  });
+
+  test("an unreachable door has no controls", async ({ page }) => {
     await mount(page, 1, {}, { "cover.tor_1": { state: "unavailable", attributes: {} } });
-    await expect(page.locator(".small span").first()).toHaveText("nicht gekoppelt");
+    await expect(page.locator(".small span").first()).toHaveText("nicht erreichbar");
     for (const command of ["open", "ventilate", "close", "light"]) {
       await expect(page.locator(`[data-c="${command}"]`)).toBeDisabled();
     }

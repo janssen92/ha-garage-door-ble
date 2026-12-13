@@ -90,6 +90,7 @@ function view(changes = {}) {
   return {
     name: "Tor 1",
     paired: true,
+    reachable: true,
     position: 0,
     moving: false,
     direction: null,
@@ -208,11 +209,14 @@ describe("doorView", () => {
       [paired.paired, paired.cover, paired.lightEntity, paired.ventilation, paired.acknowledge],
       [true, "cover.tor_1", "light.tor_1_licht", "button.tor_1_lueften", "button.tor_1_quittieren"],
     );
-    const unpaired = doorView(door1, { ...states, "cover.tor_1": s("unavailable") });
+    const unreachable = doorView(door1, { ...states, "cover.tor_1": s("unavailable") });
     assert.deepEqual(
-      [unpaired.paired, unpaired.cover, unpaired.lightEntity, unpaired.ventilation],
-      [false, null, null, null],
+      [unreachable.paired, unreachable.reachable, unreachable.cover, unreachable.lightEntity, unreachable.ventilation],
+      [true, false, null, null, null],
     );
+    const { "cover.tor_1": _, ...sensorsOnly } = states;
+    const unpaired = doorView(door1, sensorsOnly);
+    assert.deepEqual([unpaired.paired, unpaired.reachable, unpaired.cover], [false, false, null]);
     const noLight = doorView(door1, { ...states, "light.tor_1_licht": s("unavailable") });
     assert.equal(noLight.lightEntity, null);
   });
@@ -275,7 +279,22 @@ describe("doorState", () => {
     ["an alarm from the future", { position: 100, level: "alarm", since: NOW + 60000 }, "alarm", "Offen", ["Alarm", "seit 0 min"]],
     ["an acknowledged alarm", { position: 100, level: "alarm", acknowledged: true }, "open", "Offen", ["quittiert", ""]],
     ["nothing known", { position: null, level: null }, "unknown", "–", ["", ""]],
-    ["an unpaired door", { paired: false, cover: null, position: null }, "unknown", "–", ["nicht gekoppelt", ""]],
+    ["an unpaired door", { paired: false, reachable: false, cover: null, position: null }, "unknown", "–", ["nicht gekoppelt", ""]],
+    ["an unreachable door", { reachable: false, cover: null, position: null }, "unknown", "–", ["nicht erreichbar", ""]],
+    [
+      "an alarm while moving",
+      { position: 60, level: "alarm", moving: true, direction: "down" },
+      "moving",
+      "60 %",
+      ["schließt …", "Alarm"],
+    ],
+    [
+      "an acknowledged alarm while moving",
+      { position: 60, level: "alarm", acknowledged: true, moving: true, direction: "down" },
+      "moving",
+      "60 %",
+      ["schließt …", ""],
+    ],
     ["ventilating, position unknown", { position: null, level: "ventilating" }, "ventilating", "–", ["", ""]],
   ];
   for (const [name, changes, cls, big, small] of cases) {
@@ -306,6 +325,10 @@ describe("doorState", () => {
     assert.deepEqual(buttons({}), [true, true, false, false, true, false]);
     assert.deepEqual(buttons({ position: 100, level: "open" }), [false, true, true, false, true, false]);
     assert.deepEqual(buttons({ position: 11, level: "ventilating" }), [true, false, true, false, true, false]);
+    assert.deepEqual(buttons({ position: 12, level: "ventilating" }), [true, false, true, false, true, false]);
+    // Below the ventilation position the door is "ventilating" too, but airing still raises it there.
+    assert.deepEqual(buttons({ position: 5, level: "ventilating" }), [true, true, true, false, true, false]);
+    assert.deepEqual(buttons({ position: null }), [true, true, true, false, true, false]);
     assert.deepEqual(buttons({ moving: true }), [false, false, false, true, true, false]);
     assert.deepEqual(buttons({ position: 100, level: "alarm" }), [false, true, true, false, true, true]);
     assert.deepEqual(buttons({ position: 100, level: "alarm", acknowledged: true }), [false, true, true, false, true, false]);
@@ -411,6 +434,12 @@ describe("summary", () => {
     assert.deepEqual(summary(views.slice(1, 2), en, NOW).text, "1 warning");
   });
 
+  it("keeps an alarm while the door moves, but not an acknowledged one", () => {
+    const moving = view({ position: 60, level: "alarm", moving: true });
+    assert.deepEqual(summary([moving], de, NOW), { cls: "alarm", text: "1 Alarm" });
+    assert.deepEqual(summary([{ ...moving, acknowledged: true }], de, NOW), { cls: "", text: "1 fährt" });
+  });
+
   it("then what moves, then what is open", () => {
     assert.deepEqual(summary([view({ moving: true }), view({ moving: true })], de, NOW).text, "2 fahren");
     assert.deepEqual(summary([view({ moving: true })], de, NOW).text, "1 fährt");
@@ -421,6 +450,13 @@ describe("summary", () => {
     );
     assert.deepEqual(summary([view({ position: 100 })], en, NOW).text, "1 open");
     assert.deepEqual(summary([view(), view()], de, NOW).text, "Alle zu");
+  });
+
+  it("does not call unknown doors closed", () => {
+    const unknown = view({ position: null, level: null });
+    assert.deepEqual(summary([view(), unknown, unknown], de, NOW), { cls: "", text: "2 unbekannt" });
+    assert.deepEqual(summary([unknown], en, NOW).text, "1 unknown");
+    assert.deepEqual(summary([view({ position: 100 }), unknown], de, NOW).text, "1 offen");
   });
 });
 
@@ -595,7 +631,7 @@ describe("structureKey", () => {
     assert.notEqual(key, structureKey({ ...base, views: [view({ name: "x" })] }));
     assert.notEqual(key, structureKey({ ...base, config: { type: "x", wall: "wood" } }));
     assert.notEqual(key, structureKey({ ...base, narrow: true }));
-    assert.notEqual(key, structureKey({ ...base, t: en, views: [view()] }).replace("Garage", "x"));
+    assert.notEqual(key, structureKey({ ...base, t: en }));
   });
 });
 

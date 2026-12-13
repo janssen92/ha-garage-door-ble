@@ -62,6 +62,8 @@ const LOGGED = ["cover", "open_level", "light"];
 /** @typedef {"closed" | "ventilating" | "open" | "warning" | "alarm"} Level */
 /** @type {readonly Level[]} */
 const LEVELS = ["closed", "ventilating", "open", "warning", "alarm"];
+/** The ventilation position of the drive in percent (VENTILATION_POSITION in const.py). */
+const VENTILATION = 11;
 
 /**
  * The parts of Home Assistant's frontend objects that are used here.
@@ -84,6 +86,7 @@ const LEVELS = ["closed", "ventilating", "open", "warning", "alarm"];
  * @typedef {{
  *   name: string,
  *   paired: boolean,
+ *   reachable: boolean,
  *   position: number | null,
  *   moving: boolean,
  *   direction: "up" | "down" | null,
@@ -182,7 +185,8 @@ export function doorView(door, states) {
     return id === undefined ? undefined : states[id];
   };
   const cover = state("cover");
-  const paired = cover !== undefined && cover.state !== "unavailable";
+  const paired = cover !== undefined;
+  const reachable = paired && cover.state !== "unavailable";
   const position =
     number(cover?.attributes["current_position"]) ??
     number(state("position")?.state) ??
@@ -193,11 +197,12 @@ export function doorView(door, states) {
   const lightState = state("light")?.state;
   const acknowledge = state("acknowledge_alarm");
   /** @param {Role} role */
-  const usable = (role) => (paired && state(role) && state(role)?.state !== "unavailable" ? door.entities[role] ?? null : null);
+  const usable = (role) => (reachable && state(role) && state(role)?.state !== "unavailable" ? door.entities[role] ?? null : null);
 
   return {
     name: door.name,
     paired,
+    reachable,
     position,
     moving: direction !== null || state("moving")?.state === "on",
     direction,
@@ -205,7 +210,7 @@ export function doorView(door, states) {
     level,
     since: time(openLevel?.attributes["since"]),
     acknowledged: openLevel?.attributes["acknowledged"] === true,
-    cover: paired ? door.entities.cover ?? null : null,
+    cover: reachable ? door.entities.cover ?? null : null,
     lightEntity: usable("light"),
     ventilation: usable("ventilation"),
     acknowledge:
@@ -279,7 +284,10 @@ export function doorState(view, t, now) {
 
   /** @type {[string, string]} */
   let small = ["", ""];
-  if (view.moving) small = [view.direction === "up" ? t.opening : view.direction === "down" ? t.closing : t.moving, ""];
+  if (view.moving) {
+    const where = view.direction === "up" ? t.opening : view.direction === "down" ? t.closing : t.moving;
+    small = [where, alerting ? t.level[view.level ?? "alarm"] : ""];
+  }
   else if (alerting) {
     const minutes = view.since === null ? null : Math.max(0, Math.floor((now - view.since) / 60000));
     small = [t.level[view.level ?? "alarm"], minutes === null ? "" : t.since(minutes)];
@@ -287,6 +295,7 @@ export function doorState(view, t, now) {
   else if (ventilating && p !== null) small = [`${p} %`, ""];
   else if (p !== null && p > 0 && p < 100) small = [t.stopped, ""];
   else if (!view.paired) small = [t.notPaired, ""];
+  else if (!view.reachable) small = [t.unreachable, ""];
 
   const idle = view.cover !== null && !view.moving;
   return {
@@ -298,7 +307,8 @@ export function doorState(view, t, now) {
     light: view.light === "on",
     canLight: view.lightEntity !== null,
     canOpen: idle && p !== 100,
-    canVentilate: idle && view.ventilation !== null && !ventilating,
+    // Ventilating goes up to a threshold; the button still moves the door there from any other position.
+    canVentilate: idle && view.ventilation !== null && (p === null || Math.abs(p - VENTILATION) > 1),
     canClose: idle && p !== 0,
     canStop: view.cover !== null && view.moving,
     canAcknowledge: alerting && view.acknowledge !== null,
@@ -348,7 +358,8 @@ export function allCall(views, command, now) {
 }
 
 /**
- * The line at the top: alarms and warnings first, else what moves, else what is open.
+ * The line at the top: alarms and warnings first (also while the door moves), else what moves, else what is
+ * open, else what is unknown.
  * @param {DoorView[]} views
  * @param {Texts} t
  * @param {number} now
@@ -358,8 +369,10 @@ export function summary(views, t, now) {
   const states = views.map((view) => doorState(view, t, now));
   /** @param {DoorState["cls"]} cls */
   const count = (cls) => states.filter((state) => state.cls === cls).length;
-  const alarms = count("alarm");
-  const warnings = count("warning");
+  /** @param {Level} level */
+  const alerts = (level) => views.filter((view) => view.level === level && !view.acknowledged).length;
+  const alarms = alerts("alarm");
+  const warnings = alerts("warning");
   if (alarms || warnings) {
     const text = [alarms ? t.nAlarm(alarms) : "", warnings ? t.nWarning(warnings) : ""].filter(Boolean).join(" · ");
     return { cls: alarms ? "alarm" : "warning", text };
@@ -367,7 +380,8 @@ export function summary(views, t, now) {
   const moving = count("moving");
   if (moving) return { cls: "", text: t.nMoving(moving) };
   const open = count("open") + count("ventilating");
-  return { cls: "", text: open ? t.nOpen(open) : t.allClosed };
+  const unknown = count("unknown");
+  return { cls: "", text: open ? t.nOpen(open) : unknown ? t.nUnknown(unknown) : t.allClosed };
 }
 
 /**
@@ -541,7 +555,8 @@ const STYLE = `
     padding: 0 var(--gap); margin-top: 8px; }
   .tile { container: tile / inline-size; background: var(--gd-tile); border-radius: 12px; padding: 10px 12px; min-width: 0; }
   .name { font-weight: 600; font-size: 15px; display: flex; justify-content: space-between; align-items: center; gap: 4px; }
-  .name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .name .info { font-weight: inherit; background: none; padding: 0; border-radius: 4px; text-align: left; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .light { background: none; padding: 0 2px; opacity: .25; }
   .light.on { opacity: 1; }
   .light:disabled { opacity: .1; }
@@ -589,7 +604,7 @@ function renderTile(view, state, index, t) {
   const button = (command, icon, label, enabled) =>
     `<button data-c="${command}" title="${label}"${enabled ? "" : " disabled"}>${icon}<span class="lbl">${label}</span></button>`;
   return `<div class="tile ${state.cls}" data-i="${index}">
-    <div class="name"><span>${escapeHtml(view.name)}</span><button class="light${state.light ? " on" : ""}" data-c="light" title="${t.light}"${state.canLight ? "" : " disabled"}>💡</button></div>
+    <div class="name"><button class="info" data-info>${escapeHtml(view.name)}</button><button class="light${state.light ? " on" : ""}" data-c="light" title="${t.light}"${state.canLight ? "" : " disabled"}>💡</button></div>
     <div class="big">${escapeHtml(state.big)}</div>
     <div class="small"><span>${escapeHtml(state.small[0])}</span><span>${escapeHtml(state.small[1])}</span></div>
     <div class="btns cmd"${state.canStop ? " hidden" : ""}>${button("open", "▲", t.open, state.canOpen)}${button("ventilate", "≋", t.ventilate, state.canVentilate)}${button("close", "▼", t.close, state.canClose)}</div>
@@ -650,6 +665,7 @@ export function structureKey(model) {
     model.views.map((view) => [view.name, view.moreInfo]),
     model.config,
     model.narrow,
+    model.t.lang,
     model.t.title,
   ]);
 }
@@ -936,7 +952,7 @@ function defineElements() {
         run(serviceCall(view, command, now));
         return;
       }
-      if (owner.classList.contains("door") && view.moreInfo) {
+      if ((owner.classList.contains("door") || target.closest("[data-info]")) && view.moreInfo) {
         const entityId = view.moreInfo;
         this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
       }

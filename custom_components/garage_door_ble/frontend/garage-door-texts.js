@@ -6,6 +6,7 @@
 
 export const TEXTS = {
   en: {
+    lang: "en",
     title: "Garage",
     doorsTab: "Doors",
     settingsTab: "Settings",
@@ -30,6 +31,7 @@ export const TEXTS = {
     stopped: "stopped",
     acknowledged: "acknowledged",
     notPaired: "not paired",
+    unreachable: "not reachable",
     level: { closed: "OK", ventilating: "Airing", open: "Open", warning: "Warning", alarm: "Alarm" },
     /** @param {number} minutes */
     since: (minutes) => `for ${minutes} min`,
@@ -41,6 +43,8 @@ export const TEXTS = {
     nMoving: (n) => `${n} moving`,
     /** @param {number} n */
     nOpen: (n) => `${n} open`,
+    /** @param {number} n */
+    nUnknown: (n) => `${n} unknown`,
     allClosed: "All closed",
     form: {
       title: "Title",
@@ -69,6 +73,7 @@ export const TEXTS = {
     },
   },
   de: {
+    lang: "de",
     title: "Garage",
     doorsTab: "Tore",
     settingsTab: "Einstellungen",
@@ -93,6 +98,7 @@ export const TEXTS = {
     stopped: "angehalten",
     acknowledged: "quittiert",
     notPaired: "nicht gekoppelt",
+    unreachable: "nicht erreichbar",
     level: { closed: "OK", ventilating: "Lüften", open: "Offen", warning: "Warnung", alarm: "Alarm" },
     /** @param {number} minutes */
     since: (minutes) => `seit ${minutes} min`,
@@ -104,6 +110,8 @@ export const TEXTS = {
     nMoving: (n) => `${n} ${n > 1 ? "fahren" : "fährt"}`,
     /** @param {number} n */
     nOpen: (n) => `${n} offen`,
+    /** @param {number} n */
+    nUnknown: (n) => `${n} unbekannt`,
     allClosed: "Alle zu",
     form: {
       title: "Titel",
