@@ -34,6 +34,7 @@ from .const import (
     MENU_AFTERGLOW,
     START_CONFIRM_TIMEOUT,
     START_RETRY_AFTER,
+    START_RETRY_UNACKNOWLEDGED,
     STOP_CONFIRM_TIMEOUT,
     STOP_END_MARGIN,
     STOP_FRESH_POSITION,
@@ -42,7 +43,7 @@ from .const import (
     STOP_MIN_SPEED,
     VENTILATION_POSITION,
 )
-from .controller import DriveController
+from .controller import DriveController, Sent
 from .coordinator import DriveCoordinator
 from .drive_lib.menu_settings import (
     SUPRAMATIC_E4_PRODUCT_CLASS,
@@ -222,17 +223,20 @@ class Door:
             return
         if decision is Decision.REJECT:
             raise _error(reject_reason(self.state, self._coordinator.product_class))
-        start = await self._async_send(command)
-        assert start is not None  # nothing to say no
+        sending = await self._async_send(command)
+        assert sending is not None  # nothing to say no
+        start, acknowledged = sending
         latest = start
-        if not await self._async_wait_for(lambda: self._run_seen_since(start), START_RETRY_AFTER):
-            # Sent without error, but the door stands: sent once more - if it
-            # still stands right before it goes out (during a run the same
-            # channel would stop the door).
-            if self._is_current(command, start):
-                _LOGGER.debug("%s: %s not taken, sending it once more", self._controller.address, command)
-                retry = await self._async_send(command, lambda: self._resting_since(start))
-                latest = start if retry is None else retry
+        # Unacknowledged, the drive most likely dropped it (seen live): no need to wait long.
+        retry_after = START_RETRY_AFTER if acknowledged else START_RETRY_UNACKNOWLEDGED
+        # Sent, but the door stands: sent once more - if it still stands right
+        # before it goes out (during a run the same channel would stop the door).
+        if not await self._async_wait_for(lambda: self._run_seen_since(start), retry_after) and self._is_current(
+            command, start
+        ):
+            _LOGGER.debug("%s: %s not taken, sending it once more", self._controller.address, command)
+            retry = await self._async_send(command, lambda: self._resting_since(start))
+            latest = start if retry is None else retry[0]
         if not await self._async_wait_for(lambda: self._run_seen_since(start), START_CONFIRM_TIMEOUT):
             if self._is_current(command, latest):
                 self._command = None
@@ -242,9 +246,12 @@ class Door:
     def _is_current(self, command: Command, start: float) -> bool:
         return self._command is command and self._command_start == start
 
-    async def _async_send(self, command: Command, still_wanted: Callable[[], bool] | None = None) -> float | None:
-        """Sends and books the command. Returns when sending started, None if
-        `still_wanted` said no and nothing went out."""
+    async def _async_send(
+        self, command: Command, still_wanted: Callable[[], bool] | None = None
+    ) -> tuple[float, bool] | None:
+        """Sends and books the command. Returns when sending started and whether
+        the drive acknowledged it, None if `still_wanted` said no and nothing went out."""
+        previous_run_end = self._coordinator.run_end
         previous = (
             self._command,
             self._command_start,
@@ -256,6 +263,7 @@ class Door:
         start = time.monotonic()
         self._command, self._command_start, self._confirmed = command, start, False
         self._command_direction, self._run_ours = self._direction_of(command), False
+        self._coordinator.run_end = VENTILATION_POSITION if command is Command.VENTILATE else None
         self._sending += 1
         self._notify()
         try:
@@ -272,10 +280,11 @@ class Door:
             self._sending -= 1
             self._command_done = time.monotonic()
             self._notify()
-        if sent:
+        if sent is not Sent.NOT_SENT:
             self._coordinator.async_follow_run()  # the run's positions are scan responses
-        if not sent:
+        else:
             if self._is_current(command, start):  # as if it had never been pressed
+                self._coordinator.run_end = previous_run_end
                 (
                     self._command,
                     self._command_start,
@@ -286,7 +295,7 @@ class Door:
                 ) = previous
                 self._notify()
             return None
-        return start
+        return start, sent is Sent.ACKNOWLEDGED
 
     def _direction_of(self, command: Command) -> int:
         if command is Command.VENTILATE:
@@ -351,7 +360,14 @@ class Door:
             return
         if self.state is DoorState.MOVING:
             raise _error("door_moving")
-        await self._controller.async_send_channel(CHANNEL_LIGHT)
+        # Unacknowledged, the drive most likely dropped it (seen live): once more.
+        # The channel toggles, so not blindly a third time.
+        for attempt in (1, 2):
+            if await self._controller.async_send_channel(CHANNEL_LIGHT) is Sent.ACKNOWLEDGED:
+                break
+            _LOGGER.debug("%s: light not acknowledged (attempt %s)", self._controller.address, attempt)
+        else:
+            raise _error("not_acknowledged")
         self._cancel_light_timer()
         self.light_on = on
         self._notify()

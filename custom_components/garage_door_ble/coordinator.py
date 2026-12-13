@@ -77,6 +77,8 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         self._status_moving = False  # the status packet's in_action flag
         self._status_moving_time = 0.0
         self._run_scan: asyncio.Task[None] | None = None
+        # Where the run of the last command ends short of 0/100 % (ventilation), else None.
+        self.run_end: float | None = None
 
     @property
     def position(self) -> float | None:
@@ -135,12 +137,23 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         either order.)"""
         if self.info is None:
             return None
-        position_recent = self._position is not None and time.monotonic() - self._position_time < POSITION_SETTLE_TIME
+        position_recent = (
+            self._position is not None
+            and time.monotonic() - self._position_time < POSITION_SETTLE_TIME
+            and not self._at_run_end(self._position)
+        )
         if self.status_fresh and self.info.in_action is not None:
             return self.info.in_action or (self._changes_since_status >= 2 and position_recent)
         if self._position is None:
             return None
         return position_recent
+
+    def _at_run_end(self, position: float) -> bool:
+        """A door at an end, or where the command's run ends, has arrived - no
+        need to wait for the position to settle. (Live, the drive's resting
+        status packet did not come again when it equalled the one before the
+        run: the run looked going on for another POSITION_SETTLE_TIME.)"""
+        return position <= 0 or position >= 100 or position == self.run_end
 
     @callback
     def _async_handle_bluetooth_event(self, service_info: BluetoothServiceInfoBleak, change: BluetoothChange) -> None:

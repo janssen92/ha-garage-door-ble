@@ -8,6 +8,7 @@ hourly - in the background, so a command always comes first (controller).
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -17,7 +18,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import OPERATING_DATA_AFTER_RUN, OPERATING_DATA_INTERVAL, OPERATING_DATA_RETRY
+from .const import OPERATING_DATA_AFTER_RUN, OPERATING_DATA_INTERVAL, OPERATING_DATA_MAX_AGE, OPERATING_DATA_RETRY
 from .controller import DriveBusy, DriveController
 from .coordinator import DriveCoordinator
 from .drive_lib.device_log import LOG_TAG_NAMES, log_timestamp_to_datetime, parse_log_fields
@@ -87,6 +88,7 @@ class OperatingDataCoordinator(DataUpdateCoordinator[OperatingData]):
         self._was_moving = False
         self._cancel_after_run: CALLBACK_TYPE | None = None  # the next extra read
         self._retrying = False
+        self._read_at = 0.0  # time.monotonic() of the last successful read
 
     async def _async_update_data(self) -> OperatingData:
         retrying, self._retrying = self._retrying, False
@@ -96,9 +98,11 @@ class OperatingDataCoordinator(DataUpdateCoordinator[OperatingData]):
             if not retrying:  # once: the proxy may not be connected yet, or a command came first
                 self._read_later(OPERATING_DATA_RETRY if not isinstance(exc, DriveBusy) else OPERATING_DATA_AFTER_RUN)
                 self._retrying = True
-            if isinstance(exc, DriveBusy) and self.data is not None:
+            if self.data is not None and time.monotonic() - self._read_at < OPERATING_DATA_MAX_AGE:
+                _LOGGER.debug("%s: keeping the last values: %s", self.name, exc)
                 return self.data  # the values are not wrong, only older
             raise UpdateFailed(str(exc)) from exc
+        self._read_at = time.monotonic()
         return operating_data(service, log, self.data)
 
     @callback

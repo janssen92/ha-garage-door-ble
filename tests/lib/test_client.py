@@ -343,7 +343,7 @@ async def test_open_channel_sends_expected_frame(monkeypatch: pytest.MonkeyPatch
         transport.notify(make_signed_notification_frame(challenge, p.NOTIF_ENABLED, b""))
         await client.wait_for_any_notification(timeout=2.0)
 
-        await client.open_channel(creds, channel=6)  # ventilation
+        assert not await client.open_channel(creds, channel=6, ack_timeout=0.05)  # no answer from a fake
 
         expected = p.build_switch_relais_frame(7, 6, root_key, challenge, now=fixed_now)
         assert b"".join(transport.written) == expected

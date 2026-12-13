@@ -27,8 +27,7 @@ async def _register(drive: SimDrive, qr_text: str, answer_within: float) -> Cred
 async def _send(drive: SimDrive, creds: Credentials, channel: int) -> DriveClient:
     async with DriveClient(drive.transport()) as client:
         await client.wait_for_any_notification(timeout=1.0)
-        await client.open_channel(creds, channel)
-        await client.wait_for_any_notification(timeout=1.0)
+        assert await client.open_channel(creds, channel)
         return client
 
 
@@ -71,8 +70,7 @@ async def test_old_key_after_bluetooth_reset_is_refused() -> None:
 
     async with DriveClient(drive.transport()) as client:
         await client.wait_for_any_notification(timeout=1.0)
-        await client.open_channel(creds, 1)
-        assert await client.wait_for_disconnect(timeout=1.0)
+        assert not await client.open_channel(creds, 1)
         assert client.disconnect_reason == REJECT_REASON
     assert drive.received_channels == []
 
@@ -97,9 +95,23 @@ async def test_channel_6_makes_the_drive_hang_up() -> None:
     creds = drive.paired(ADDRESS)
     async with DriveClient(drive.transport()) as client:
         await client.wait_for_any_notification(timeout=1.0)
-        await client.open_channel(creds, 6)
+        assert not await client.open_channel(creds, 6)
         assert await client.wait_for_disconnect(timeout=1.0)
     assert drive.received_channels == [6]
+
+
+async def test_a_swallowed_command_is_not_acknowledged() -> None:
+    """Live: now and then the drive drops the link right after a command,
+    without its gate state, and the door stands. Sent again, it is taken."""
+    drive = SimDrive(swallow_commands=1)
+    creds = drive.paired(ADDRESS)
+    async with DriveClient(drive.transport()) as client:
+        await client.wait_for_any_notification(timeout=1.0)
+        assert not await client.open_channel(creds, 4)
+        assert client.disconnect_reason == 0x3B
+    assert drive.received_channels == []
+    await _send(drive, creds, 4)
+    assert drive.received_channels == [4]
 
 
 async def test_drive_hangs_up_in_the_middle_of_a_frame() -> None:

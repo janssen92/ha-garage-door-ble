@@ -28,7 +28,9 @@ from custom_components.garage_door_ble.const import (
     DEFAULT_AFTERGLOW,
     MENU_AFTERGLOW,
     RUN_SCAN_DURATION,
+    VENTILATION_POSITION,
 )
+from custom_components.garage_door_ble.controller import Sent
 from custom_components.garage_door_ble.coordinator import DriveCoordinator
 from custom_components.garage_door_ble.door import (
     Command,
@@ -119,21 +121,34 @@ class Drive:
         self.channels: list[int] = []
         self.reaction: dict[int, Callable[[], None]] = {}
         self.release: asyncio.Event | None = None
+        self.unacknowledged = 0  # this many commands go out, but the drive drops them
 
-    async def send(self, channel: int, still_wanted: Callable[[], bool] | None = None) -> bool:
+    async def send(self, channel: int, still_wanted: Callable[[], bool] | None = None) -> Sent:
         self.attempts.append(channel)
         if self.release is not None:
             await self.release.wait()
         if still_wanted is not None and not still_wanted():
-            return False
+            return Sent.NOT_SENT
         self.channels.append(channel)
+        if self.unacknowledged:
+            self.unacknowledged -= 1
+            return Sent.UNACKNOWLEDGED
         if (react := self.reaction.pop(channel, None)) is not None:
             react()
-        return True
+        return Sent.ACKNOWLEDGED
 
     def at(self, position: float, moving: bool = False) -> None:
         inject(self.hass, short_packet(position=position, moving=moving))
         inject(self.hass, long_packet(position=position))
+
+    def advertises(self, *positions: float) -> Callable[[], None]:
+        """A run seen only in long packets: no status packet reports it."""
+
+        def run() -> None:
+            for position in positions:
+                inject(self.hass, long_packet(position=position))
+
+        return run
 
     def runs(self, *positions: float) -> Callable[[], None]:
         def run() -> None:
@@ -152,7 +167,7 @@ async def drive(
     monkeypatch.setattr(door_module, "START_RETRY_AFTER", 0.1)
     fake = Drive(hass)
 
-    async def send(channel: int, still_wanted: Callable[[], bool] | None = None) -> bool:
+    async def send(channel: int, still_wanted: Callable[[], bool] | None = None) -> Sent:
         return await fake.send(channel, still_wanted)  # looked up per call, tests may replace it
 
     with patch("custom_components.garage_door_ble.controller.DriveController.async_send_channel", side_effect=send):
@@ -168,6 +183,14 @@ async def _cover(hass: HomeAssistant, service: str) -> None:
 
 async def _settle(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
+
+
+async def _until(condition: Callable[[], bool]) -> None:
+    async with asyncio.timeout(2):
+        while True:
+            if condition():
+                return
+            await asyncio.sleep(0.01)
 
 
 async def test_open_sends_direction_and_waits_for_the_run(hass: HomeAssistant, drive: Drive) -> None:
@@ -239,12 +262,44 @@ async def test_a_command_not_taken_is_sent_once_more(hass: HomeAssistant, drive:
     drive.at(100)
     await _settle(hass)
     close = asyncio.create_task(_cover(hass, "close_cover"))
-    while not drive.channels:
-        await asyncio.sleep(0.01)
+    await _until(lambda: bool(drive.channels))
     drive.reaction[CHANNEL_CLOSE] = drive.runs(98, 95)  # the second one is taken
     await close
     assert drive.channels == [CHANNEL_CLOSE, CHANNEL_CLOSE]
     assert state_of(hass, COVER).state == "closing"
+
+
+async def test_an_unacknowledged_command_is_sent_again_soon(
+    hass: HomeAssistant, drive: Drive, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Seen live: the drive dropped the link right after the command, without
+    its gate state - and the door stood. No need to wait START_RETRY_AFTER."""
+    monkeypatch.setattr(door_module, "START_RETRY_AFTER", 5.0)
+    monkeypatch.setattr(door_module, "START_RETRY_UNACKNOWLEDGED", 0.05)
+    drive.at(100)
+    await _settle(hass)
+    drive.unacknowledged = 1
+    drive.reaction[CHANNEL_CLOSE] = drive.runs(98, 95)
+    async with asyncio.timeout(1.0):
+        await _cover(hass, "close_cover")
+    assert drive.channels == [CHANNEL_CLOSE, CHANNEL_CLOSE]
+    assert state_of(hass, COVER).state == "closing"
+
+
+async def test_an_acknowledged_command_is_not_sent_again_soon(
+    hass: HomeAssistant, drive: Drive, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Taken, the run shows within seconds - an early second impulse would stop it."""
+    monkeypatch.setattr(door_module, "START_RETRY_AFTER", 5.0)
+    monkeypatch.setattr(door_module, "START_RETRY_UNACKNOWLEDGED", 0.05)
+    drive.at(100)
+    await _settle(hass)
+    close = asyncio.create_task(_cover(hass, "close_cover"))
+    await asyncio.sleep(0.2)
+    assert drive.channels == [CHANNEL_CLOSE]
+    drive.runs(98, 95)()
+    await close
+    assert drive.channels == [CHANNEL_CLOSE]
 
 
 async def test_no_second_command_once_the_door_runs(hass: HomeAssistant, drive: Drive) -> None:
@@ -252,11 +307,9 @@ async def test_no_second_command_once_the_door_runs(hass: HomeAssistant, drive: 
     drive.at(100)
     await _settle(hass)
     close = asyncio.create_task(_cover(hass, "close_cover"))
-    while not drive.channels:
-        await asyncio.sleep(0.01)
+    await _until(lambda: bool(drive.channels))
     drive.release = asyncio.Event()  # the second one is still connecting ...
-    while len(drive.attempts) < 2:
-        await asyncio.sleep(0.01)
+    await _until(lambda: len(drive.attempts) >= 2)
     drive.runs(98)()  # ... when the first one turns out to be taken after all
     drive.release.set()
     await close
@@ -267,9 +320,11 @@ async def test_no_second_command_without_fresh_news(hass: HomeAssistant, drive: 
     """Without a fresh status packet it is not known that the door stands."""
     drive.at(100)
     await _settle(hass)
-    with patch.object(DriveCoordinator, "status_fresh", property(lambda self: False)):
-        with pytest.raises(HomeAssistantError) as err:
-            await _cover(hass, "close_cover")
+    with (
+        patch.object(DriveCoordinator, "status_fresh", property(lambda self: False)),
+        pytest.raises(HomeAssistantError) as err,
+    ):
+        await _cover(hass, "close_cover")
     assert err.value.translation_key == "not_started"
     assert drive.channels == [CHANNEL_CLOSE]
 
@@ -278,7 +333,7 @@ async def test_failed_send_leaves_the_state_alone(hass: HomeAssistant, drive: Dr
     drive.at(0)
     await _settle(hass)
 
-    async def unreachable(channel: int, still_wanted: Callable[[], bool] | None = None) -> bool:
+    async def unreachable(channel: int, still_wanted: Callable[[], bool] | None = None) -> Sent:
         raise HomeAssistantError("out of range")
 
     with patch.object(drive, "send", unreachable), pytest.raises(HomeAssistantError, match="out of range"):
@@ -291,7 +346,7 @@ async def test_retry_after_an_unclear_failure_is_rejected(hass: HomeAssistant, d
     drive.at(40)
     await _settle(hass)
 
-    async def cut_off(channel: int, still_wanted: Callable[[], bool] | None = None) -> bool:
+    async def cut_off(channel: int, still_wanted: Callable[[], bool] | None = None) -> Sent:
         drive.attempts.append(channel)
         raise HomeAssistantError("lost") from DriveDisconnected("sending", outcome_unknown=True)
 
@@ -518,6 +573,41 @@ async def test_short_run_is_over_when_it_is_over(hass: HomeAssistant, drive: Dri
     assert drive.channels == [CHANNEL_VENTILATION, CHANNEL_CLOSE]
 
 
+async def test_ventilation_is_over_at_its_position(hass: HomeAssistant, drive: Drive) -> None:
+    """Seen live: no status packet came after the run (the resting one equals
+    the one before it, and Bluetooth only reports changes). The position alone
+    would count as settled only after POSITION_SETTLE_TIME."""
+    drive.at(0)
+    await _settle(hass)
+    drive.reaction[CHANNEL_VENTILATION] = drive.advertises(4, 8)
+    await hass.services.async_call("button", "press", {"entity_id": VENTILATION}, blocking=True)
+    assert state_of(hass, COVER).state == "opening"
+    inject(hass, long_packet(position=11))
+    await _settle(hass)
+    assert state_of(hass, COVER).state == "open"
+
+
+async def test_a_run_without_status_is_over_at_the_end(hass: HomeAssistant, drive: Drive) -> None:
+    drive.at(100)
+    await _settle(hass)
+    drive.reaction[CHANNEL_CLOSE] = drive.advertises(90, 50)
+    await _cover(hass, "close_cover")
+    assert state_of(hass, COVER).state == "closing"
+    inject(hass, long_packet(position=0))
+    await _settle(hass)
+    assert state_of(hass, COVER).state == "closed"
+
+
+async def test_passing_the_ventilation_position_is_no_end(hass: HomeAssistant, drive: Drive) -> None:
+    drive.at(100)
+    await _settle(hass)
+    drive.reaction[CHANNEL_CLOSE] = drive.advertises(90, 50)
+    await _cover(hass, "close_cover")
+    inject(hass, long_packet(position=VENTILATION_POSITION))
+    await _settle(hass)
+    assert state_of(hass, COVER).state == "closing"
+
+
 async def test_ventilation_from_above_closes(hass: HomeAssistant, drive: Drive) -> None:
     drive.at(100)
     await _settle(hass)
@@ -546,6 +636,27 @@ async def test_light_is_a_switch_with_assumed_state(hass: HomeAssistant, drive: 
     await _light(hass, "turn_off")
     assert state_of(hass, LIGHT).state == "off"
     assert drive.channels == [CHANNEL_LIGHT, CHANNEL_LIGHT]
+
+
+async def test_unacknowledged_light_is_sent_once_more(hass: HomeAssistant, drive: Drive) -> None:
+    drive.at(0)
+    await _settle(hass)
+    drive.unacknowledged = 1
+    await _light(hass, "turn_on")
+    assert drive.channels == [CHANNEL_LIGHT, CHANNEL_LIGHT]
+    assert state_of(hass, LIGHT).state == "on"
+
+
+async def test_light_not_acknowledged_twice_is_reported(hass: HomeAssistant, drive: Drive) -> None:
+    """It toggles: not a third time blindly, and the assumed state stays."""
+    drive.at(0)
+    await _settle(hass)
+    drive.unacknowledged = 2
+    with pytest.raises(HomeAssistantError) as err:
+        await _light(hass, "turn_on")
+    assert err.value.translation_key == "not_acknowledged"
+    assert drive.channels == [CHANNEL_LIGHT, CHANNEL_LIGHT]
+    assert state_of(hass, LIGHT).state == "off"
 
 
 async def test_light_follows_a_run_and_goes_off_after_the_afterglow(

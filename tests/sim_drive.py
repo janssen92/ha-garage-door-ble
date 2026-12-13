@@ -37,7 +37,10 @@ from custom_components.garage_door_ble.drive_lib.transport import BleTransport
 
 # Channels the SupraMatic 4 accepts; channel 6 makes it drop the link (verified live).
 ACCEPTED_CHANNELS = frozenset(range(1, 6))
+_READS = frozenset({p.READ_SERVICE_DATA_COMMAND_ID, p.GET_LOG_COMMAND_ID, p.GET_SELECTED_PROPERTIES_COMMAND_ID})
 _COMMAND_CHANNEL = {command_id: channel for channel, command_id in p.CHANNEL_COMMAND_ID.items()}
+# What the drive gives when it drops a request at random (live).
+DROP_REASON = 0x3B
 # HCI 0x13 "remote user terminated connection" - assumed, the live reason was not recorded.
 REJECT_REASON = 0x13
 
@@ -63,12 +66,18 @@ class SimDrive:
     `drop_after_chunks`: the drive closes the link after this many chunks of the
     next frame (the real one has a fixed time window per message).
     `key_slot`: drives with different slots have different RSA keys.
-    `lose_root_key`: the drive registers, but the link drops before its answer."""
+    `lose_root_key`: the drive registers, but the link drops before its answer.
+    `swallow_commands`: this many channel commands are dropped like live - the
+    link goes down with reason 0x3b right after, no gate state, nothing switched.
+    `drop_reads`: this many reads (service data, log, settings) are cut off the
+    same way."""
 
     key_slot: int = 0
     pairing_window_open: bool = True
     drop_after_chunks: int | None = None
     lose_root_key: bool = False
+    swallow_commands: int = 0
+    drop_reads: int = 0
     keys: dict[int, bytes] = field(default_factory=dict)
     received_channels: list[int] = field(default_factory=list)
     # Menu settings by wire byte (menu group), answered to GET_SELECTED_PROPERTIES.
@@ -193,6 +202,12 @@ class SimDrive:
                 self.drop()
                 return
             self._notify_signed(link, p.NOTIF_ROOT_KEY, struct.pack("<H", new_id) + wire)
+        elif (channel := _COMMAND_CHANNEL.get(command_id)) is not None and self.swallow_commands:
+            self.swallow_commands -= 1
+            self.drop(DROP_REASON)
+        elif command_id in _READS and self.drop_reads:
+            self.drop_reads -= 1
+            self.drop(DROP_REASON)
         elif (channel := _COMMAND_CHANNEL.get(command_id)) is not None:
             self.received_channels.append(channel)
             if channel not in ACCEPTED_CHANNELS:
