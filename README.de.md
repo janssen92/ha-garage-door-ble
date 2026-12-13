@@ -71,7 +71,14 @@ Tor-Ereignisse, ein Tab mit Alarm-Einstellungen und Betriebsdaten je Tor.
 ```yaml
 strategy:
   type: custom:garage-door-ble
+  # optional, auch im Editor des Dashboards (⋮ → Dashboard bearbeiten): Titel und Aussehen der Karten wie bei der Karte
+  wall: wood
+  door_1: { content: car, color: "#c0392b" }
 ```
+
+Das Aussehen einer Karte stellt man in ihrem Editor (oder YAML) ein. Beim erzeugten Dashboard stattdessen im Editor
+des Dashboards: Seine Karten entstehen daraus neu und lassen sich nicht einzeln bearbeiten (außer man übernimmt die
+Kontrolle, dann wird das Dashboard eine feste Kopie).
 
 ## Privatsphäre
 

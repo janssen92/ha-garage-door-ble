@@ -74,7 +74,14 @@ and a tab with the alarm settings and operating data per door.
 ```yaml
 strategy:
   type: custom:garage-door-ble
+  # optional, also in the dashboard's editor (⋮ → Edit dashboard): title and look for its cards, as on the card
+  wall: wood
+  door_1: { content: car, color: "#c0392b" }
 ```
+
+The card's look is set in the card's editor (or YAML). On the generated dashboard set it in the dashboard's
+editor instead: its cards are rebuilt from it and cannot be edited one by one (unless you take control, which
+turns the dashboard into a fixed copy).
 
 ## Privacy
 
