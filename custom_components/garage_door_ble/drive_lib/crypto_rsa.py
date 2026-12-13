@@ -10,6 +10,7 @@ function would be `mbedtls_rsa_pkcs1_encrypt` with MBEDTLS_RSA_PKCS_V15.
 
 from __future__ import annotations
 
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives.asymmetric import padding
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
@@ -22,7 +23,7 @@ def load_device_public_key(der_bytes: bytes) -> RSAPublicKey:
     """The drive's RSA key from the QR text; QrFormatError if it isn't one."""
     try:
         key = load_der_public_key(der_bytes, backend=default_backend())
-    except ValueError as exc:
+    except (ValueError, UnsupportedAlgorithm) as exc:
         raise QrFormatError("The QR text holds no readable key.") from exc
     if not isinstance(key, RSAPublicKey):
         raise QrFormatError("The QR text holds no RSA key.")
@@ -30,4 +31,5 @@ def load_device_public_key(der_bytes: bytes) -> RSAPublicKey:
 
 
 def rsa_pkcs1v15_encrypt(pubkey: RSAPublicKey, data: bytes) -> bytes:
-    return pubkey.encrypt(data, padding.PKCS1v15())
+    # The drive only decrypts PKCS#1 v1.5 (see the module docstring); OAEP is not an option (hence NOSONAR).
+    return pubkey.encrypt(data, padding.PKCS1v15())  # NOSONAR

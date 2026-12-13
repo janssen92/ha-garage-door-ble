@@ -33,7 +33,7 @@ import hmac
 import re
 import struct
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -201,7 +201,7 @@ def xor_bytes(a: bytes, b: bytes) -> bytes:
     return bytes(x ^ y for x, y in zip(a, b))
 
 
-def chunk(data: bytes, size: int = GATT_WRITE_CHUNK_SIZE):
+def chunk(data: bytes, size: int = GATT_WRITE_CHUNK_SIZE) -> Iterator[bytes]:
     for i in range(0, len(data), size):
         yield data[i : i + size]
 
@@ -280,6 +280,7 @@ class NotificationReassembler:
                 self._io_id = io_id
                 self._declared_length = declared_length
                 pos += 3
+            assert self._declared_length is not None  # set together with _io_id
             payload_size = self._declared_length - 3
             needed = payload_size - len(self._buffer)
             take = max(0, min(needed, len(data) - pos))

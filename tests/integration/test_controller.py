@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable, Iterator
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -33,11 +34,11 @@ def controller(hass: HomeAssistant, drive: SimDrive) -> DriveController:
 
 
 @pytest.fixture(autouse=True)
-def fast():
+def fast() -> Iterator[None]:
     """Skip the wait for the flush."""
     real_sleep = asyncio.sleep
 
-    async def no_sleep(delay, *args):
+    async def no_sleep(delay: float, *args: object) -> None:
         await real_sleep(0)
 
     with patch("custom_components.garage_door_ble.controller.asyncio.sleep", no_sleep):
@@ -105,7 +106,7 @@ async def test_connection_failure(hass: HomeAssistant, controller: DriveControll
     ):
         await controller.async_send_channel(1)
     assert err.value.translation_key == "command_failed"
-    assert err.value.translation_placeholders["error"] == "out of range"
+    assert (err.value.translation_placeholders or {})["error"] == "out of range"
 
 
 async def test_drive_disconnects_mid_command(hass: HomeAssistant, controller: DriveController, drive: SimDrive) -> None:
@@ -137,7 +138,9 @@ async def test_reads_properties(hass: HomeAssistant, controller: DriveController
     assert drive.rejected == []
 
 
-async def _talk(hass: HomeAssistant, drive: SimDrive, exchange, within: float = 5.0):
+async def _talk(
+    hass: HomeAssistant, drive: SimDrive, exchange: Callable[[DriveClient], Awaitable[None]], within: float = 5.0
+) -> None:
     with (
         patch(
             "custom_components.garage_door_ble.controller.bluetooth.async_ble_device_from_address",
@@ -149,7 +152,7 @@ async def _talk(hass: HomeAssistant, drive: SimDrive, exchange, within: float = 
 
 
 async def test_bluetooth_error_while_talking_is_a_lost_link(hass: HomeAssistant, drive: SimDrive) -> None:
-    async def exchange(_client):
+    async def exchange(_client: DriveClient) -> None:
         raise BleakError("gone")
 
     with pytest.raises(DriveDisconnected) as err:
@@ -161,7 +164,7 @@ async def test_bluetooth_error_while_talking_is_a_lost_link(hass: HomeAssistant,
 async def test_time_running_out_after_sending_leaves_the_outcome_open(hass: HomeAssistant, drive: SimDrive) -> None:
     """The command may be out: a second press must not count on 'nothing happened'."""
 
-    async def exchange(_client):
+    async def exchange(_client: DriveClient) -> None:
         await asyncio.Event().wait()
 
     with pytest.raises(NoAcknowledgement) as err:
@@ -171,10 +174,10 @@ async def test_time_running_out_after_sending_leaves_the_outcome_open(hass: Home
 
 
 async def test_problems_before_sending_mean_nothing_was_sent(hass: HomeAssistant, drive: SimDrive) -> None:
-    async def never(_client):
+    async def never(_client: DriveClient) -> None:
         raise AssertionError("must not run")
 
-    async def hang(*_args, **_kwargs):
+    async def hang(*_args: object, **_kwargs: object) -> None:
         await asyncio.Event().wait()
 
     with (

@@ -34,7 +34,7 @@
       },
       "pair": {
         "title": "Pair {name}",
-        "description": "Enter the text of the QR code on the drive's nameplate (scan it with any QR app and copy the text).\n\nThe drive must be in pairing mode: press its Bluetooth button, the Bluetooth symbol blinks for 5 minutes. Pairing works only once. If the drive is already paired (another app, Home Assistant, a tool), do a Bluetooth reset first; it deletes all Bluetooth keys, remote controls keep working. Other drives: see their manual. SupraMatic 4:\n1. Hold PRG for 5 s until `00` lights up.\n2. Press ▲ to menu `19`, press PRG once: `00` blinks.\n3. Press ▲ to `02` (Bluetooth). **Not `04`**, that deletes the remote controls too, and not `01`.\n4. Hold PRG for 5 s: `02` blinks, then fast, then `19` lights up. Release.\n5. Press ▼ to `00`, press PRG once.\n6. Press the Bluetooth button if the symbol does not blink. A steady symbol means Bluetooth is on: one press turns it off, the next one back to pairing mode.",
+        "description": "Enter the text of the QR code on the drive's nameplate (scan it with any QR app and copy the text).\n\nThe drive must be in pairing mode: the Bluetooth symbol blinks for 5 minutes. A new drive gets there with its Bluetooth button, a paired one only after a Bluetooth reset. Pairing works only once. If the drive is already paired (another app, Home Assistant, a tool), do a Bluetooth reset first; it deletes all Bluetooth keys, remote controls keep working. Other drives: see their manual. SupraMatic 4:\n1. Hold PRG for 5 s until `00` lights up.\n2. Press ▲ to menu `19`, press PRG once: `00` blinks.\n3. Press ▲ to `02` (Bluetooth). **Not `04`**, that deletes the remote controls too, and not `01`.\n4. Hold PRG for 5 s: `02` blinks, then fast, then `19` lights up. Release.\n5. Press ▼ to `00`, press PRG once.\n6. Press the Bluetooth button if the symbol does not blink. A steady symbol means Bluetooth is on: one press turns it off, the next one back to pairing mode.",
         "data": {
           "qr_text": "QR text"
         }
@@ -51,9 +51,9 @@
     "error": {
       "qr_invalid": "That is not the text of the drive's QR code (version 2 or 3), or it is incomplete.",
       "qr_wrong_drive": "This QR code belongs to a different drive.",
-      "pairing_window_closed": "The drive does not accept a new pairing. Press its Bluetooth button (the symbol must blink) and try again. If it is already paired, a Bluetooth reset is needed first (steps above).",
+      "pairing_window_closed": "The drive does not accept a new pairing. Mostly it is already paired (app, Home Assistant, a tool). Try once more close to the drive; if it refuses again, do the Bluetooth reset (steps above; it also ends the access of the app and other Bluetooth users) and try again while the Bluetooth symbol blinks. On a paired drive the Bluetooth button only turns Bluetooth off and on.",
       "registration_rejected": "The drive refused the pairing: {error}",
-      "disconnected": "The drive dropped the connection before handing out a key: {error} Mostly it is already paired: do the Bluetooth reset (steps above), then try again.",
+      "disconnected": "The drive dropped the connection before handing out a key: {error} Try once more close to the drive. If it drops again, it is mostly already paired: do the Bluetooth reset (steps above; it also ends the access of the app and other Bluetooth users), then try again.",
       "outcome_unknown": "The drive did not confirm the pairing: {error} It may have handed out a key that never arrived. Try again; if the drive refuses, a Bluetooth reset is needed first (steps above).",
       "cannot_connect": "The drive cannot be reached: {error} A Bluetooth adapter or proxy that can connect must be in range.",
       "unknown": "Pairing failed: {error}"
@@ -78,9 +78,6 @@
       },
       "warning_time": {
         "name": "Warning time"
-      },
-      "admins_can_be_teached": {
-        "name": "Pairing window open"
       }
     },
     "button": {
@@ -203,6 +200,9 @@
     "state_unknown": {
       "message": "The door's state is not known yet (no advertisement received). Try again in a moment."
     },
+    "unsupported_drive": {
+      "message": "The drive does not report its position, so the door can't be controlled safely. Only drives with product class 2 (SupraMatic 4) are supported."
+    },
     "not_started": {
       "message": "The command was sent, but the door did not start moving."
     },
@@ -210,12 +210,7 @@
       "message": "The drive is busy with another command."
     }
   },
-  "issues": {
-    "pairing_window_open": {
-      "title": "Pairing window of {name} is open",
-      "description": "{name} is paired, but its drive accepts new pairings. Anyone in Bluetooth range who has the QR text from its nameplate can pair another device and move the door. Check the drive: it should accept new pairings only right after its Bluetooth button was pressed."
-    }
-  },
+  "issues": {},
   "options": {
     "step": {
       "init": {

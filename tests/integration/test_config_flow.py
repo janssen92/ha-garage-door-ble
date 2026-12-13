@@ -5,13 +5,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
-import time
-from collections.abc import Iterator
-from unittest.mock import MagicMock, patch
+from collections.abc import Callable, Iterator
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
-from homeassistant.config_entries import SOURCE_BLUETOOTH, SOURCE_USER
+from homeassistant.config_entries import SOURCE_BLUETOOTH, SOURCE_USER, ConfigFlowResult
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData
@@ -25,7 +25,6 @@ from custom_components.garage_door_ble.const import (
     CONF_ROOT_ID,
     CONF_ROOT_KEY,
     DOMAIN,
-    STATUS_PACKET_TTL,
 )
 from custom_components.garage_door_ble.drive_lib import ChallengeMissing
 from custom_components.garage_door_ble.drive_lib import client as client_module
@@ -43,10 +42,10 @@ from .conftest import (
 )
 
 
-def _window(serial: int = SERIAL_V2, *, open_: bool = True) -> tuple[bytes, bytes]:
+def _window(serial: int = SERIAL_V2, *, status_bit6: bool = True) -> tuple[bytes, bytes]:
     """The drive's two packets: the long one with the serial number, the short
-    one with the pairing window."""
-    return long_packet(serial=serial), short_packet(serial=serial, pairing_window=open_)
+    one with the status flags. Real paired drives send status bit 6 all the time."""
+    return long_packet(serial=serial), short_packet(serial=serial, status_bit6=status_bit6)
 
 
 # The simulated drive's v2 QR texts carry SERIAL_V2, so its advertisement must too.
@@ -68,7 +67,7 @@ def last_seen(hass: HomeAssistant) -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
-def no_entry_setup():
+def no_entry_setup() -> Iterator[MagicMock | AsyncMock]:
     with patch("custom_components.garage_door_ble.async_setup_entry", return_value=True) as mock:
         yield mock
 
@@ -95,7 +94,7 @@ async def _advertise(hass: HomeAssistant, packets: tuple[bytes, ...]) -> None:
         hass.data[LAST_SEEN][ADDRESS] = service_info(payload)
 
 
-async def _discover(hass: HomeAssistant, packets: tuple[bytes, ...] = OPEN_WINDOW) -> dict:
+async def _discover(hass: HomeAssistant, packets: tuple[bytes, ...] = OPEN_WINDOW) -> ConfigFlowResult:
     """Discovery comes with the long packet; the short one is the latest seen."""
     await _advertise(hass, packets)
     return await hass.config_entries.flow.async_init(
@@ -113,7 +112,7 @@ async def _to_pairing(hass: HomeAssistant, packets: tuple[bytes, ...] = OPEN_WIN
     return result["flow_id"]
 
 
-async def _enter(hass: HomeAssistant, flow_id: str, qr_text: str) -> dict:
+async def _enter(hass: HomeAssistant, flow_id: str, qr_text: str) -> ConfigFlowResult:
     return await hass.config_entries.flow.async_configure(flow_id, {CONF_QR_TEXT: qr_text})
 
 
@@ -156,7 +155,7 @@ def listeners() -> Iterator[Listeners]:
 
     tracked = Listeners()
 
-    def register(*args, **kwargs):
+    def register(*args: Any, **kwargs: Any) -> Callable[[], None]:
         cancel = async_register_callback(*args, **kwargs)
         tracked.active += 1
 
@@ -170,11 +169,11 @@ def listeners() -> Iterator[Listeners]:
         yield tracked
 
 
-async def _start(hass: HomeAssistant) -> dict:
+async def _start(hass: HomeAssistant) -> ConfigFlowResult:
     return await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
 
 
-async def _identify(hass: HomeAssistant, *, last_trip: bool = False) -> dict:
+async def _identify(hass: HomeAssistant, *, last_trip: bool = False) -> ConfigFlowResult:
     """Both drives idle in range, then the user starts the identification.
     `last_trip`: the last packet Home Assistant saw is a status packet from a trip before."""
     inject(hass, long_packet())
@@ -198,7 +197,7 @@ async def _still_identifying(hass: HomeAssistant, flow_id: str) -> bool:
     return hass.config_entries.flow.async_get(flow_id)["step_id"] == "identify"
 
 
-async def _progress_result(hass: HomeAssistant, flow_id: str) -> dict:
+async def _progress_result(hass: HomeAssistant, flow_id: str) -> ConfigFlowResult:
     """Once the waiting is over (the identification runs in the background)."""
     for _ in range(100):
         if hass.config_entries.flow.async_get(flow_id)["step_id"] != "identify":
@@ -247,7 +246,7 @@ async def test_moving_the_door_picks_its_drive(hass: HomeAssistant, scanners: Ma
     result = await _progress_result(hass, result["flow_id"])
     assert result["type"] is FlowResultType.MENU
     assert result["step_id"] == "choose"
-    assert result["description_placeholders"]["address"] == OTHER_ADDRESS
+    assert (result["description_placeholders"] or {})["address"] == OTHER_ADDRESS
 
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "sensors_only"})
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -262,7 +261,7 @@ async def test_a_changed_long_packet_alone_counts_as_moving(hass: HomeAssistant,
     inject(hass, long_packet(position=12.5))
     result = await _progress_result(hass, result["flow_id"])
     assert result["step_id"] == "choose"
-    assert result["description_placeholders"]["address"] == ADDRESS
+    assert (result["description_placeholders"] or {})["address"] == ADDRESS
 
 
 async def test_a_changed_position_counts_as_moving(hass: HomeAssistant, scanners: MagicMock) -> None:
@@ -272,7 +271,7 @@ async def test_a_changed_position_counts_as_moving(hass: HomeAssistant, scanners
         inject(hass, long_packet(position=position))
     result = await _progress_result(hass, result["flow_id"])
     assert result["step_id"] == "choose"
-    assert result["description_placeholders"]["address"] == ADDRESS
+    assert (result["description_placeholders"] or {})["address"] == ADDRESS
 
 
 async def test_an_old_moving_flag_does_not_count(
@@ -312,10 +311,10 @@ async def test_a_door_set_up_while_waiting_is_ignored(hass: HomeAssistant, scann
 
     inject(hass, short_packet(serial=SERIAL_V3, moving=True), OTHER_ADDRESS)
     result = await _progress_result(hass, result["flow_id"])
-    assert result["description_placeholders"]["address"] == OTHER_ADDRESS
+    assert (result["description_placeholders"] or {})["address"] == OTHER_ADDRESS
 
 
-async def _not_identified(hass: HomeAssistant) -> dict:
+async def _not_identified(hass: HomeAssistant) -> ConfigFlowResult:
     with patch("custom_components.garage_door_ble.config_flow.IDENTIFY_TIMEOUT", 0.01):
         result = await _identify(hass)
         result = await _progress_result(hass, result["flow_id"])
@@ -357,7 +356,7 @@ async def test_the_only_drive_needs_no_identifying(hass: HomeAssistant, scanners
     result = await _start(hass)
     assert result["type"] is FlowResultType.MENU
     assert result["step_id"] == "choose"
-    assert result["description_placeholders"]["address"] == ADDRESS
+    assert (result["description_placeholders"] or {})["address"] == ADDRESS
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "sensors_only"})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["result"].unique_id == ADDRESS
@@ -418,19 +417,17 @@ async def test_qr_of_another_drive(hass: HomeAssistant, drive: SimDrive) -> None
     assert drive.connections == 0
 
 
-async def test_pairing_window_closed_per_advertisement(hass: HomeAssistant, drive: SimDrive) -> None:
-    flow_id = await _to_pairing(hass, _window(open_=False))
-    result = await _enter(hass, flow_id, drive.qr_text())
-    assert result["errors"] == {"base": "pairing_window_closed"}
-    assert drive.connections == 0
-
-    # The user presses the Bluetooth button and tries again; only the short packet changes.
-    await _advertise(hass, OPEN_WINDOW[1:])
+@pytest.mark.parametrize("status_bit6", [False, True])
+async def test_status_bit6_does_not_decide_pairing(hass: HomeAssistant, drive: SimDrive, status_bit6: bool) -> None:
+    """The app calls the bit "admins can be taught", but drives send it while they
+    refuse a pairing - only the drive itself can tell, so it always gets asked."""
+    flow_id = await _to_pairing(hass, _window(status_bit6=status_bit6))
     result = await _enter(hass, flow_id, drive.qr_text())
     assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert drive.connections == 1
 
 
-async def test_drive_does_not_answer(hass: HomeAssistant, drive: SimDrive, monkeypatch) -> None:
+async def test_drive_does_not_answer(hass: HomeAssistant, drive: SimDrive, monkeypatch: pytest.MonkeyPatch) -> None:
     """Outside its pairing window the drive just stays silent."""
     monkeypatch.setattr(client_module, "ENCRYPTED_ACK_TIMEOUT", 0.2)
     drive.pairing_window_open = False
@@ -465,7 +462,9 @@ async def test_drive_out_of_reach(hass: HomeAssistant) -> None:
     assert result["errors"] == {"base": "cannot_connect"}
 
 
-async def test_neither_qr_text_nor_key_in_the_log(hass: HomeAssistant, drive: SimDrive, caplog) -> None:
+async def test_neither_qr_text_nor_key_in_the_log(
+    hass: HomeAssistant, drive: SimDrive, caplog: pytest.LogCaptureFixture
+) -> None:
     caplog.set_level(logging.DEBUG)
     flow_id = await _to_pairing(hass)
     qr = drive.qr_text()
@@ -484,9 +483,9 @@ async def test_reconfigure_pairs_a_sensors_only_entry(
     hass: HomeAssistant, entry_sensors_only: MockConfigEntry, drive: SimDrive
 ) -> None:
     await _advertise(hass, OPEN_WINDOW)
-    result = await entry_sensors_only.start_reconfigure_flow(hass)
-    assert result["step_id"] == "pair"
-    result = await _enter(hass, result["flow_id"], drive.qr_text())
+    flow = await entry_sensors_only.start_reconfigure_flow(hass)
+    assert flow["step_id"] == "pair"
+    result = await _enter(hass, flow["flow_id"], drive.qr_text())
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "paired"
     data = entry_sensors_only.data
@@ -503,9 +502,9 @@ async def test_unexpected_drive_error(hass: HomeAssistant, drive: SimDrive) -> N
 async def test_reconfigure_without_advertisement(
     hass: HomeAssistant, entry_sensors_only: MockConfigEntry, drive: SimDrive
 ) -> None:
-    """Nothing seen yet: the pairing window is unknown, so the drive gets asked."""
-    result = await entry_sensors_only.start_reconfigure_flow(hass)
-    result = await _enter(hass, result["flow_id"], drive.qr_text())
+    """Nothing seen yet: the drive gets asked anyway."""
+    flow = await entry_sensors_only.start_reconfigure_flow(hass)
+    result = await _enter(hass, flow["flow_id"], drive.qr_text())
     assert result["reason"] == "paired"
 
 
@@ -516,19 +515,6 @@ async def test_root_key_lost_after_registering(hass: HomeAssistant, drive: SimDr
     result = await _enter(hass, flow_id, drive.qr_text())
     assert result["errors"] == {"base": "outcome_unknown"}
     assert len(drive.keys) == 1
-
-
-async def test_old_status_packet_does_not_block_pairing(hass: HomeAssistant, drive: SimDrive) -> None:
-    """Found while the window was closed; since then the idle drive sent only its
-    long packet. The user pressed the Bluetooth button meanwhile - ask the drive."""
-    flow_id = await _to_pairing(hass, _window(open_=False))
-    result = await _enter(hass, flow_id, drive.qr_text())
-    assert result["errors"] == {"base": "pairing_window_closed"}  # the closed window was seen
-    await _advertise(hass, OPEN_WINDOW[:1])
-    later = time.monotonic() + STATUS_PACKET_TTL
-    with patch("custom_components.garage_door_ble.config_flow.time.monotonic", return_value=later):
-        result = await _enter(hass, flow_id, drive.qr_text())
-    assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
 async def test_qr_text_with_a_broken_key(hass: HomeAssistant, drive: SimDrive) -> None:
@@ -549,11 +535,13 @@ async def test_unexpected_error_keeps_the_form(hass: HomeAssistant, drive: SimDr
     assert result["errors"] == {"base": "unknown"}
 
 
-async def test_serial_numbers_of_a_mismatch_stay_private(hass: HomeAssistant, drive: SimDrive, caplog) -> None:
+async def test_serial_numbers_of_a_mismatch_stay_private(
+    hass: HomeAssistant, drive: SimDrive, caplog: pytest.LogCaptureFixture
+) -> None:
     caplog.set_level(logging.DEBUG)
     flow_id = await _to_pairing(hass, _window(serial=12345))
     result = await _enter(hass, flow_id, drive.qr_text())
     assert result["errors"] == {"base": "qr_wrong_drive"}
-    assert result["description_placeholders"]["error"] == ""
+    assert (result["description_placeholders"] or {})["error"] == ""
     assert str(SERIAL_V2) not in caplog.text
     assert "12345" not in caplog.text

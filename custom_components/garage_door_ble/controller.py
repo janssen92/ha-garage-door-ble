@@ -127,16 +127,14 @@ class DriveController:
             raise _command_failed(self.address, exc) from exc
 
 
-async def async_register(
-    hass: HomeAssistant, address: str, name: str, qr_text: str, *, pairing_window_open: bool | None
-) -> Credentials:
+async def async_register(hass: HomeAssistant, address: str, name: str, qr_text: str) -> Credentials:
     """Pairing over Home Assistant's Bluetooth: the drive's QR text in, the
     Tor-Schlüssel out. Raises the library's errors (QrFormatError,
-    PairingWindowClosed, RegistrationRejected, NoAcknowledgement,
+    RegistrationRejected, NoAcknowledgement,
     DriveDisconnected, DriveUnreachable ...) so the config flow can name the cause."""
 
     async def register(drive: DriveClient) -> Credentials:
-        return await drive.register(qr_text, address, pairing_window_open=pairing_window_open)
+        return await drive.register(qr_text, address)
 
     return await _async_connected(hass, address, name, register, within=PAIRING_TIMEOUT)
 
@@ -196,14 +194,15 @@ async def _async_in_background[T](
     task = asyncio.ensure_future(_async_connected(hass, address, name, exchange, within=BACKGROUND_TIMEOUT))
     link.background = task
     try:
-        return await task
-    except asyncio.CancelledError:
-        current = asyncio.current_task()
-        if current is not None and current.cancelling():
-            raise  # we were cancelled ourselves, not pushed aside
-        raise DriveBusy(translation_domain=DOMAIN, translation_key="drive_busy") from None
+        await asyncio.wait([task])  # unlike `await task`, a cancelled task does not raise here
     finally:
+        if not task.done():  # we were cancelled ourselves: so is the exchange
+            task.cancel()
+            await asyncio.wait([task])
         link.background = None
+    if task.cancelled():  # pushed aside by a command
+        raise DriveBusy(translation_domain=DOMAIN, translation_key="drive_busy")
+    return task.result()
 
 
 def _command_failed(address: str, exc: BaseException) -> HomeAssistantError:

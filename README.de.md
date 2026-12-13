@@ -1,5 +1,15 @@
 # Garage Door BLE
 
+[![Tests](https://img.shields.io/github/actions/workflow/status/janssen92/ha-garage-door-ble/test.yml?branch=main&label=tests)](https://github.com/janssen92/ha-garage-door-ble/actions/workflows/test.yml)
+[![CodeQL](https://img.shields.io/github/actions/workflow/status/janssen92/ha-garage-door-ble/codeql.yml?branch=main&label=CodeQL)](https://github.com/janssen92/ha-garage-door-ble/actions/workflows/codeql.yml)
+[![Coverage](https://img.shields.io/codecov/c/github/janssen92/ha-garage-door-ble?label=coverage)](https://codecov.io/gh/janssen92/ha-garage-door-ble)
+[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=janssen92_ha-garage-door-ble&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=janssen92_ha-garage-door-ble)
+[![CodeRabbit](https://img.shields.io/coderabbit/prs/github/janssen92/ha-garage-door-ble?label=CodeRabbit%20reviews)](https://coderabbit.ai)
+[![Release](https://img.shields.io/github/v/release/janssen92/ha-garage-door-ble?include_prereleases)](https://github.com/janssen92/ha-garage-door-ble/releases)
+[![HACS](https://img.shields.io/badge/HACS-custom-41BDF5)](https://hacs.xyz/docs/faq/custom_repositories/)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5)](https://www.home-assistant.io)
+[![License](https://img.shields.io/github/license/janssen92/ha-garage-door-ble)](LICENSE)
+
 🇬🇧 [English](README.md)
 
 Home-Assistant-Integration für Garagentorantriebe mit **Hörmann BlueSecur**-Bluetooth
@@ -13,9 +23,10 @@ Home-Assistant-Integration für Garagentorantriebe mit **Hörmann BlueSecur**-Bl
 
 Ohne Koppeln (aus dem Bluetooth-Advertisement des Antriebs):
 
-- Position, fährt, Kopplungsfenster, Wartung, Urlaubs- und Notbetrieb
+- Position, fährt, Wartung, Urlaubs- und Notbetrieb
 - **Alarm „Tor offen“** je Tor: Hinweis beim Lüften, Warnung nach 2 min, Alarm nach 5 min, alle 5 min wiederholt,
-  bis quittiert oder zu. Alles je Tor einstellbar, übersteht Neustarts.
+  bis quittiert oder zu. Alles je Tor einstellbar, übersteht Neustarts. Solange der Antrieb nicht zu hören ist
+  (nach einem Neustart, außer Reichweite), ist die Stufe unbekannt und es geht nichts raus.
 
 Nach dem Koppeln (QR-Code des Antriebs, direkt im Einrichtungsdialog):
 

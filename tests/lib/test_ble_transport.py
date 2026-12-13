@@ -6,7 +6,11 @@ bleak_retry_connector.establish_connection() (already connected), so connect()
 must not connect again and disconnect() must not drop the caller-owned client.
 """
 
+from collections.abc import Callable
+from unittest.mock import MagicMock
+
 import pytest
+from bleak.backends.characteristic import BleakGATTCharacteristic
 from bleak.exc import BleakError
 
 import custom_components.garage_door_ble.drive_lib.ble_transport as ble_transport_module
@@ -16,7 +20,7 @@ from custom_components.garage_door_ble.drive_lib.protocol import BC_RX, BC_TX
 
 
 class FakeBleakClient:
-    def __init__(self, address="AA:BB:CC:DD:EE:FF", *, connected=False, **kwargs):
+    def __init__(self, address: str = "AA:BB:CC:DD:EE:FF", *, connected: bool = False) -> None:
         self.address = address
         self.is_connected = connected
         self.mtu_size = 247
@@ -25,35 +29,50 @@ class FakeBleakClient:
         self.written: list[tuple[str, bytes, bool]] = []
         self.notify_char: str | None = None
         self.stop_notify_char: str | None = None
+        self._callback: Callable[[BleakGATTCharacteristic, bytearray], None] | None = None
 
-    async def connect(self):
+    async def connect(self) -> None:
         self.connect_calls += 1
         self.is_connected = True
 
-    async def disconnect(self):
+    async def disconnect(self) -> None:
         self.disconnect_calls += 1
         self.is_connected = False
 
-    async def write_gatt_char(self, char, data, response=True):
+    async def write_gatt_char(self, char: str, data: bytes, response: bool = True) -> None:
         self.written.append((char, bytes(data), response))
 
-    async def start_notify(self, char, callback):
+    async def start_notify(self, char: str, callback: Callable[[BleakGATTCharacteristic, bytearray], None]) -> None:
         self.notify_char = char
         self._callback = callback
 
-    async def stop_notify(self, char):
+    async def stop_notify(self, char: str) -> None:
         self.stop_notify_char = char
 
 
-def test_requires_address_or_client():
+class FakeHaClient(FakeBleakClient):
+    """Like the clients of Home Assistant's Bluetooth stack: they can request connection parameters."""
+
+    def __init__(self, fail: bool = False) -> None:
+        super().__init__(connected=True)
+        self.requested: list[tuple[int, ...]] = []
+        self._fail = fail
+
+    async def set_connection_params(self, *params: int) -> None:
+        if self._fail:
+            raise NotImplementedError
+        self.requested.append(params)
+
+
+def test_requires_address_or_client() -> None:
     with pytest.raises(ValueError):
         BleakTransport()
 
 
-async def test_address_mode_owns_and_drops_client(monkeypatch):
+async def test_address_mode_owns_and_drops_client(monkeypatch: pytest.MonkeyPatch) -> None:
     created: list[FakeBleakClient] = []
 
-    def _factory(address, adapter=None, disconnected_callback=None):
+    def _factory(address: str, adapter: str | None = None, disconnected_callback: object = None) -> FakeBleakClient:
         client = FakeBleakClient(address)
         created.append(client)
         return client
@@ -73,7 +92,7 @@ async def test_address_mode_owns_and_drops_client(monkeypatch):
     assert transport._client is None
 
 
-async def test_injected_already_connected_client_not_reconnected():
+async def test_injected_already_connected_client_not_reconnected() -> None:
     client = FakeBleakClient(connected=True)
     transport = BleakTransport.from_client(client)
 
@@ -90,7 +109,7 @@ async def test_injected_already_connected_client_not_reconnected():
     assert transport._client is client
 
 
-async def test_injected_disconnected_client_gets_connected():
+async def test_injected_disconnected_client_gets_connected() -> None:
     client = FakeBleakClient(connected=False)
     transport = BleakTransport(client=client)
 
@@ -98,51 +117,41 @@ async def test_injected_disconnected_client_gets_connected():
     assert client.connect_calls == 1
 
 
-async def test_start_notify_wraps_bytearray():
+async def test_start_notify_wraps_bytearray() -> None:
     client = FakeBleakClient(connected=True)
     transport = BleakTransport(client=client)
     await transport.connect()
 
     received: list[bytes] = []
     await transport.start_notify(received.append)
-    client._callback(None, bytearray(b"\xaa\xbb"))
+    assert client._callback is not None
+    client._callback(MagicMock(spec=BleakGATTCharacteristic), bytearray(b"\xaa\xbb"))
     assert received == [b"\xaa\xbb"]
     assert isinstance(received[0], bytes)
 
 
 @pytest.mark.parametrize("error", [BleakError("not found"), TimeoutError()])
-async def test_failed_connect_is_drive_unreachable(error):
+async def test_failed_connect_is_drive_unreachable(error: Exception, monkeypatch: pytest.MonkeyPatch) -> None:
     client = FakeBleakClient()
 
-    async def _fail():
+    async def _fail() -> None:
         raise error
 
-    client.connect = _fail
+    monkeypatch.setattr(client, "connect", _fail)
     with pytest.raises(DriveUnreachable):
         await BleakTransport.from_client(client).connect()
 
 
-async def test_requests_connection_params_within_the_drives_range():
-    client = FakeBleakClient(connected=True)
-    requested = []
-
-    async def _set(*params):
-        requested.append(params)
-
-    client.set_connection_params = _set
+async def test_requests_connection_params_within_the_drives_range() -> None:
+    client = FakeHaClient()
     await BleakTransport.from_client(client).connect()
-    [(minimum, maximum, latency, _timeout)] = requested
+    [(minimum, maximum, latency, _timeout)] = client.requested
     assert 9 <= minimum <= maximum <= 19
     assert latency <= 20
 
 
-async def test_connection_params_are_best_effort():
-    client = FakeBleakClient(connected=True)
-
-    async def _set(*params):
-        raise NotImplementedError
-
-    client.set_connection_params = _set
+async def test_connection_params_are_best_effort() -> None:
+    client = FakeHaClient(fail=True)
     lines: list[str] = []
     transport = BleakTransport.from_client(client, on_log=lines.append)
     await transport.connect()
@@ -150,7 +159,7 @@ async def test_connection_params_are_best_effort():
     assert any("connection parameters not set" in line for line in lines)
 
 
-def test_disconnect_reason_comes_from_whoever_built_the_client():
+def test_disconnect_reason_comes_from_whoever_built_the_client() -> None:
     client = FakeBleakClient()
     assert BleakTransport.from_client(client).disconnect_reason is None
     assert BleakTransport(client=client, disconnect_reason=lambda: 0x3B).disconnect_reason == 0x3B

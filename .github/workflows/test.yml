@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   test:
-    name: pytest + ruff
+    name: pytest + ruff + mypy
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -22,15 +22,38 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
 
       - name: Install dependencies
-        run: uv sync
+        # Builds one sdist (mock-open, test only, no wheel); uv.lock pins every file's hash.
+        # The steps below use the synced venv directly, so nothing is resolved or built again.
+        run: |
+          uv sync --locked  # NOSONAR(githubactions:S8541)
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Ruff
         run: |
-          uv run ruff check .
-          uv run ruff format --check .
+          ruff check .
+          ruff format --check .
+
+      - name: Mypy (strict)
+        run: sh scripts/mypy.sh
 
       - name: Pytest with coverage
-        run: uv run pytest --cov-report=xml
+        run: pytest --cov-report=xml --junitxml=junit.xml -o junit_family=legacy
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage.xml
+          disable_search: true
+
+      - name: Upload test results to Codecov
+        if: ${{ !cancelled() }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          report_type: test_results
+          files: junit.xml
+          disable_search: true
 
       - name: Coverage summary
         if: always()
@@ -38,6 +61,6 @@ jobs:
           {
             echo '## 🧪 Test coverage'
             echo '```'
-            uv run coverage report
+            coverage report
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

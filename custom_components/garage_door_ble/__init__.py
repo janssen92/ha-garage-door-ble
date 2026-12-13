@@ -10,6 +10,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later
 
+from .cleanup import async_remove_leftovers
 from .const import (
     ACTIVE_SCAN_DELAY,
     CONF_QR_PREFIX,
@@ -24,7 +25,6 @@ from .door import Door
 from .drive_lib import Credentials
 from .open_alarm import OpenAlarm, async_remove_stored
 from .operating_data import OperatingDataCoordinator
-from .pairing_watch import async_forget_pairing_window, async_watch_pairing_window
 from .scan import periodic_scan
 
 PLATFORMS: list[Platform] = [
@@ -64,6 +64,7 @@ def credentials_from_entry(entry: ConfigEntry) -> Credentials | None:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: DriveConfigEntry) -> bool:
+    async_remove_leftovers(hass, entry)
     coordinator = DriveCoordinator(hass, entry)
     credentials = credentials_from_entry(entry)
     controller = DriveController(hass, credentials, entry.title) if credentials else None
@@ -83,9 +84,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: DriveConfigEntry) -> boo
         entry.async_on_unload(door.async_start())
     if operating_data is not None:
         entry.async_on_unload(operating_data.async_start())
-        entry.async_on_unload(async_watch_pairing_window(hass, entry, coordinator))
-    else:
-        async_forget_pairing_window(hass, entry)
 
     @callback
     def _ask_for_position(_now: datetime) -> None:
@@ -99,11 +97,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: DriveConfigEntry) -> boo
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: DriveConfigEntry) -> bool:
-    if entry.disabled_by is not None:  # a reload keeps the warning, disabling ends it
-        async_forget_pairing_window(hass, entry)
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: DriveConfigEntry) -> None:
-    async_forget_pairing_window(hass, entry)
     await async_remove_stored(hass, entry)

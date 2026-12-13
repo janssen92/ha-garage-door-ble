@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError
@@ -28,11 +29,23 @@ from custom_components.garage_door_ble.const import (
     MENU_AFTERGLOW,
     RUN_SCAN_DURATION,
 )
-from custom_components.garage_door_ble.door import Command, Decision, DoorState, afterglow_seconds, decide, door_state
+from custom_components.garage_door_ble.door import (
+    Command,
+    Decision,
+    DoorState,
+    afterglow_seconds,
+    decide,
+    door_state,
+    reject_reason,
+)
 from custom_components.garage_door_ble.drive_lib.errors import DriveDisconnected
-from custom_components.garage_door_ble.drive_lib.menu_settings import menu_setting_for_number, menu_table_for_product
+from custom_components.garage_door_ble.drive_lib.menu_settings import (
+    MenuSetting,
+    menu_setting_for_number,
+    menu_table_for_product,
+)
 
-from .conftest import inject, long_packet, short_packet
+from .conftest import inject, long_packet, short_packet, state_of
 
 COVER = "cover.garage"
 VENTILATION = "button.garage_ventilation_position"
@@ -71,8 +84,23 @@ def test_decision_table(state: DoorState, command: Command, expected: Decision) 
         (50, None, False, DoorState.UNKNOWN),
     ],
 )
-def test_door_state(position, moving, in_flight, expected) -> None:
+def test_door_state(position: float | None, moving: bool | None, in_flight: bool, expected: DoorState) -> None:
     assert door_state(position, moving, in_flight) is expected
+
+
+@pytest.mark.parametrize(
+    ("state", "product_class", "expected"),
+    [
+        (DoorState.MOVING, 2, "door_moving"),
+        (DoorState.UNKNOWN, 2, "state_unknown"),
+        (DoorState.UNKNOWN, None, "state_unknown"),
+        # Only class 2 sends its position: other drives never get a known state.
+        (DoorState.UNKNOWN, 1, "unsupported_drive"),
+        (DoorState.MOVING, 1, "door_moving"),
+    ],
+)
+def test_reject_reason(state: DoorState, product_class: int | None, expected: str) -> None:
+    assert reject_reason(state, product_class) == expected
 
 
 # -- against a set-up entry ----------------------------------------------------
@@ -107,11 +135,17 @@ class Drive:
         inject(self.hass, long_packet(position=position))
 
     def runs(self, *positions: float) -> Callable[[], None]:
-        return lambda: [self.at(position, moving=True) for position in positions]
+        def run() -> None:
+            for position in positions:
+                self.at(position, moving=True)
+
+        return run
 
 
 @pytest.fixture
-async def drive(hass: HomeAssistant, entry_with_key: MockConfigEntry, monkeypatch) -> Drive:
+async def drive(
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[Drive]:
     monkeypatch.setattr(door_module, "START_CONFIRM_TIMEOUT", 0.2)
     monkeypatch.setattr(door_module, "STOP_CONFIRM_TIMEOUT", 0.2)
     fake = Drive(hass)
@@ -140,7 +174,7 @@ async def test_open_sends_direction_and_waits_for_the_run(hass: HomeAssistant, d
     drive.reaction[CHANNEL_OPEN] = drive.runs(5)
     await _cover(hass, "open_cover")
     assert drive.channels == [CHANNEL_OPEN]
-    assert hass.states.get(COVER).state == "opening"
+    assert state_of(hass, COVER).state == "opening"
 
 
 async def test_close_from_partial(hass: HomeAssistant, drive: Drive) -> None:
@@ -149,7 +183,7 @@ async def test_close_from_partial(hass: HomeAssistant, drive: Drive) -> None:
     drive.reaction[CHANNEL_CLOSE] = drive.runs(38)
     await _cover(hass, "close_cover")
     assert drive.channels == [CHANNEL_CLOSE]
-    assert hass.states.get(COVER).state == "closing"
+    assert state_of(hass, COVER).state == "closing"
 
 
 async def test_towards_where_it_already_is_sends_nothing(hass: HomeAssistant, drive: Drive) -> None:
@@ -169,19 +203,19 @@ async def test_door_that_does_not_start_is_reported(hass: HomeAssistant, drive: 
     with pytest.raises(HomeAssistantError) as err:
         await _cover(hass, "open_cover")
     assert err.value.translation_key == "not_started"
-    assert hass.states.get(COVER).state == "closed"
+    assert state_of(hass, COVER).state == "closed"
 
 
 async def test_failed_send_leaves_the_state_alone(hass: HomeAssistant, drive: Drive) -> None:
     drive.at(0)
     await _settle(hass)
 
-    async def unreachable(channel: int, still_wanted=None) -> bool:
+    async def unreachable(channel: int, still_wanted: Callable[[], bool] | None = None) -> bool:
         raise HomeAssistantError("out of range")
 
     with patch.object(drive, "send", unreachable), pytest.raises(HomeAssistantError, match="out of range"):
         await _cover(hass, "open_cover")
-    assert hass.states.get(COVER).state == "closed"
+    assert state_of(hass, COVER).state == "closed"
 
 
 async def test_retry_after_an_unclear_failure_is_rejected(hass: HomeAssistant, drive: Drive) -> None:
@@ -189,7 +223,7 @@ async def test_retry_after_an_unclear_failure_is_rejected(hass: HomeAssistant, d
     drive.at(40)
     await _settle(hass)
 
-    async def cut_off(channel: int, still_wanted=None) -> bool:
+    async def cut_off(channel: int, still_wanted: Callable[[], bool] | None = None) -> bool:
         drive.attempts.append(channel)
         raise HomeAssistantError("lost") from DriveDisconnected("sending", outcome_unknown=True)
 
@@ -227,7 +261,7 @@ async def test_second_press_while_sending_is_rejected(hass: HomeAssistant, drive
     drive.reaction[CHANNEL_CLOSE] = drive.runs(38)
     first = asyncio.create_task(_cover(hass, "close_cover"))
     await asyncio.sleep(0.01)
-    assert hass.states.get(COVER).state == "closing"
+    assert state_of(hass, COVER).state == "closing"
     with pytest.raises(HomeAssistantError) as err:
         await _cover(hass, "close_cover")
     assert err.value.translation_key == "door_moving"
@@ -242,8 +276,13 @@ async def test_a_command_starts_an_active_scan(hass: HomeAssistant, drive: Drive
     """The run's positions are scan responses - and the stop needs them."""
     drive.at(0)
     await _settle(hass)
+
     # positions only: no "moving" status packet that would start the scan by itself
-    drive.reaction[CHANNEL_OPEN] = lambda: [inject(hass, long_packet(position=p)) for p in (5, 10)]
+    def positions_only() -> None:
+        for position in (5, 10):
+            inject(hass, long_packet(position=position))
+
+    drive.reaction[CHANNEL_OPEN] = positions_only
     await _cover(hass, "open_cover")
     await _settle(hass)
     assert active_scan.await_args_list[0].args[1] == RUN_SCAN_DURATION
@@ -313,7 +352,9 @@ async def test_stop_dropped_close_to_the_end(hass: HomeAssistant, drive: Drive, 
     assert drive.channels == []
 
 
-async def test_stop_dropped_when_the_door_may_have_arrived_unseen(hass: HomeAssistant, drive: Drive, freezer) -> None:
+async def test_stop_dropped_when_the_door_may_have_arrived_unseen(
+    hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
+) -> None:
     """Between two advertisements the door moves on; one may get lost. A closing
     door last seen at 12 % can be at its end when the impulse arrives - and an
     impulse on a door at rest opens it."""
@@ -325,7 +366,9 @@ async def test_stop_dropped_when_the_door_may_have_arrived_unseen(hass: HomeAssi
     assert drive.channels == []
 
 
-async def test_a_fast_door_is_extrapolated_with_its_own_speed(hass: HomeAssistant, drive: Drive, freezer) -> None:
+async def test_a_fast_door_is_extrapolated_with_its_own_speed(
+    hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
+) -> None:
     drive.at(80, moving=True)
     freezer.tick(0.5)
     drive.at(60, moving=True)
@@ -337,7 +380,9 @@ async def test_a_fast_door_is_extrapolated_with_its_own_speed(hass: HomeAssistan
     assert drive.channels == []
 
 
-async def test_stop_dropped_when_the_position_is_old(hass: HomeAssistant, drive: Drive, freezer) -> None:
+async def test_stop_dropped_when_the_position_is_old(
+    hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
+) -> None:
     """The "moving" flag stays true for a while; without a fresh position the door may stand already."""
     drive.at(60, moving=True)
     drive.at(55, moving=True)
@@ -399,7 +444,7 @@ async def test_short_run_is_over_when_it_is_over(hass: HomeAssistant, drive: Dri
     await hass.services.async_call("button", "press", {"entity_id": VENTILATION}, blocking=True)
     drive.at(11)
     await _settle(hass)
-    assert hass.states.get(COVER).state == "open"
+    assert state_of(hass, COVER).state == "open"
     drive.reaction[CHANNEL_CLOSE] = drive.runs(9)
     await _cover(hass, "close_cover")
     assert drive.channels == [CHANNEL_VENTILATION, CHANNEL_CLOSE]
@@ -411,7 +456,7 @@ async def test_ventilation_from_above_closes(hass: HomeAssistant, drive: Drive) 
     drive.release = asyncio.Event()
     press = asyncio.create_task(hass.services.async_call("button", "press", {"entity_id": VENTILATION}, blocking=True))
     await asyncio.sleep(0.01)
-    assert hass.states.get(COVER).state == "closing"
+    assert state_of(hass, COVER).state == "closing"
     drive.reaction[CHANNEL_VENTILATION] = drive.runs(95)
     drive.release.set()
     await press
@@ -424,23 +469,25 @@ async def _light(hass: HomeAssistant, service: str) -> None:
 async def test_light_is_a_switch_with_assumed_state(hass: HomeAssistant, drive: Drive) -> None:
     drive.at(0)
     await _settle(hass)
-    assert hass.states.get(LIGHT).state == "off"
-    assert hass.states.get(LIGHT).attributes["assumed_state"] is True
+    assert state_of(hass, LIGHT).state == "off"
+    assert state_of(hass, LIGHT).attributes["assumed_state"] is True
 
     await _light(hass, "turn_on")
     await _light(hass, "turn_on")  # already on: the toggle must not be sent again
-    assert hass.states.get(LIGHT).state == "on"
+    assert state_of(hass, LIGHT).state == "on"
     await _light(hass, "turn_off")
-    assert hass.states.get(LIGHT).state == "off"
+    assert state_of(hass, LIGHT).state == "off"
     assert drive.channels == [CHANNEL_LIGHT, CHANNEL_LIGHT]
 
 
-async def test_light_follows_a_run_and_goes_off_after_the_afterglow(hass: HomeAssistant, drive: Drive, freezer) -> None:
+async def test_light_follows_a_run_and_goes_off_after_the_afterglow(
+    hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
+) -> None:
     drive.at(0)
     await _settle(hass)
     drive.runs(10, 30)()
     await _settle(hass)
-    assert hass.states.get(LIGHT).state == "on"
+    assert state_of(hass, LIGHT).state == "on"
 
     with pytest.raises(HomeAssistantError) as err:
         await _light(hass, "turn_off")  # the drive ignores the light while running
@@ -451,11 +498,11 @@ async def test_light_follows_a_run_and_goes_off_after_the_afterglow(hass: HomeAs
     freezer.tick(DEFAULT_AFTERGLOW - 1)
     async_fire_time_changed(hass)
     await _settle(hass)
-    assert hass.states.get(LIGHT).state == "on"
+    assert state_of(hass, LIGHT).state == "on"
     freezer.tick(2)
     async_fire_time_changed(hass)
     await _settle(hass)
-    assert hass.states.get(LIGHT).state == "off"
+    assert state_of(hass, LIGHT).state == "off"
     assert drive.channels == []
 
 
@@ -464,11 +511,11 @@ async def test_light_state_survives_a_restart(hass: HomeAssistant, entry_with_ke
     assert await hass.config_entries.async_setup(entry_with_key.entry_id)
     inject(hass, long_packet(position=0))
     await hass.async_block_till_done()
-    assert hass.states.get(LIGHT).state == "on"
+    assert state_of(hass, LIGHT).state == "on"
 
 
 async def test_restored_light_goes_off_after_the_afterglow(
-    hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer: FrozenDateTimeFactory
 ) -> None:
     mock_restore_cache(hass, [State(LIGHT, "on")])
     assert await hass.config_entries.async_setup(entry_with_key.entry_id)
@@ -477,18 +524,28 @@ async def test_restored_light_goes_off_after_the_afterglow(
     freezer.tick(DEFAULT_AFTERGLOW + 1)
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
-    assert hass.states.get(LIGHT).state == "off"
+    assert state_of(hass, LIGHT).state == "off"
 
 
-SM4_AFTERGLOW = menu_setting_for_number(menu_table_for_product(2, 2).settings, MENU_AFTERGLOW)
+def _sm4_afterglow() -> MenuSetting:
+    table = menu_table_for_product(2, 2)
+    assert table is not None
+    setting = menu_setting_for_number(table.settings, MENU_AFTERGLOW)
+    assert setting is not None
+    return setting
+
+
+SM4_AFTERGLOW = _sm4_afterglow()
 
 
 @pytest.mark.parametrize(("value", "seconds"), [(0, 0.0), (1, 30.0), (2, 60.0), (6, 600.0), (42, None), (None, None)])
-def test_afterglow_seconds(value, seconds) -> None:
+def test_afterglow_seconds(value: int | None, seconds: float | None) -> None:
     assert afterglow_seconds(SM4_AFTERGLOW, value) == seconds
 
 
-async def test_afterglow_is_read_from_the_drive_after_the_first_run(hass: HomeAssistant, drive: Drive, freezer) -> None:
+async def test_afterglow_is_read_from_the_drive_after_the_first_run(
+    hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
+) -> None:
     read = AsyncMock(return_value={SM4_AFTERGLOW.menu_group: 3})  # 120 s
     with patch("custom_components.garage_door_ble.controller.DriveController.async_read_properties", read):
         drive.at(0)
@@ -503,7 +560,7 @@ async def test_afterglow_is_read_from_the_drive_after_the_first_run(hass: HomeAs
         freezer.tick(DEFAULT_AFTERGLOW + 1)
         async_fire_time_changed(hass)
         await _settle(hass)
-        assert hass.states.get(LIGHT).state == "off"
+        assert state_of(hass, LIGHT).state == "off"
 
         drive.runs(90, 70)()
         await _settle(hass)
@@ -512,11 +569,11 @@ async def test_afterglow_is_read_from_the_drive_after_the_first_run(hass: HomeAs
         freezer.tick(DEFAULT_AFTERGLOW + 1)
         async_fire_time_changed(hass)
         await _settle(hass)
-        assert hass.states.get(LIGHT).state == "on"
+        assert state_of(hass, LIGHT).state == "on"
         freezer.tick(120)
         async_fire_time_changed(hass)
         await _settle(hass)
-        assert hass.states.get(LIGHT).state == "off"
+        assert state_of(hass, LIGHT).state == "off"
     read.assert_awaited_once()
 
 

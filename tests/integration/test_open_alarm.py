@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from homeassistant.core import HomeAssistant
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
@@ -30,7 +31,7 @@ from custom_components.garage_door_ble.open_alarm import (
     to_stored,
 )
 
-from .conftest import ADDRESS, inject, long_packet
+from .conftest import ADDRESS, inject, long_packet, service_info, short_packet, state_of
 
 S = AlarmSettings()  # warning 120 s, alarm 300 s, repeat 300 s, ventilating up to 15 %
 E = AlarmEvent
@@ -198,39 +199,41 @@ async def setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     await hass.async_block_till_done()
 
 
-async def test_open_door_escalates_in_ha(hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer) -> None:
+async def test_open_door_escalates_in_ha(
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
     await setup(hass, entry_with_key)
     level_id, event_id = entity_id(hass, "sensor", "open_level"), entity_id(hass, "event", "open_alarm")
-    assert hass.states.get(level_id).state == "unknown"
+    assert state_of(hass, level_id).state == "unknown"
 
     inject(hass, long_packet(position=100))
     await hass.async_block_till_done()
-    assert hass.states.get(level_id).state == "open"
+    assert state_of(hass, level_id).state == "open"
 
     tick(hass, freezer, 120)
     await hass.async_block_till_done()
-    assert hass.states.get(level_id).state == "warning"
-    assert hass.states.get(event_id).attributes["event_type"] == "warning"
+    assert state_of(hass, level_id).state == "warning"
+    assert state_of(hass, event_id).attributes["event_type"] == "warning"
 
     tick(hass, freezer, 180)
     await hass.async_block_till_done()
-    assert hass.states.get(level_id).state == "alarm"
-    assert hass.states.get(event_id).attributes["event_type"] == "alarm"
-    assert hass.states.get(event_id).attributes["level"] == "alarm"
+    assert state_of(hass, level_id).state == "alarm"
+    assert state_of(hass, event_id).attributes["event_type"] == "alarm"
+    assert state_of(hass, event_id).attributes["level"] == "alarm"
 
     await hass.services.async_call(
         "button", "press", {"entity_id": entity_id(hass, "button", "acknowledge_alarm")}, blocking=True
     )
-    assert hass.states.get(event_id).attributes["event_type"] == "acknowledged"
-    assert hass.states.get(level_id).attributes["acknowledged"] is True
+    assert state_of(hass, event_id).attributes["event_type"] == "acknowledged"
+    assert state_of(hass, level_id).attributes["acknowledged"] is True
     tick(hass, freezer, 300)
     await hass.async_block_till_done()
-    assert hass.states.get(event_id).attributes["event_type"] == "acknowledged"  # no repeat
+    assert state_of(hass, event_id).attributes["event_type"] == "acknowledged"  # no repeat
 
     inject(hass, long_packet(position=0))
     await hass.async_block_till_done()
-    assert hass.states.get(level_id).state == "closed"
-    assert hass.states.get(event_id).attributes["event_type"] == "cleared"
+    assert state_of(hass, level_id).state == "closed"
+    assert state_of(hass, event_id).attributes["event_type"] == "cleared"
 
 
 async def test_sensors_only_entry_has_the_alarm_too(hass: HomeAssistant, entry_sensors_only: MockConfigEntry) -> None:
@@ -246,23 +249,23 @@ async def test_sensors_only_entry_has_the_alarm_too(hass: HomeAssistant, entry_s
 
 
 async def test_settings_change_and_are_stored(
-    hass: HomeAssistant, entry_with_key: MockConfigEntry, hass_storage: dict[str, Any], freezer
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, hass_storage: dict[str, Any], freezer: FrozenDateTimeFactory
 ) -> None:
     await setup(hass, entry_with_key)
     warning_id, hint_id = entity_id(hass, "number", "warning_after"), entity_id(hass, "switch", "ventilation_hint")
-    assert float(hass.states.get(warning_id).state) == 2
-    assert hass.states.get(entity_id(hass, "number", "ventilation_max")).state == "15.0"
+    assert float(state_of(hass, warning_id).state) == 2
+    assert state_of(hass, entity_id(hass, "number", "ventilation_max")).state == "15.0"
 
     await hass.services.async_call("number", "set_value", {"entity_id": warning_id, "value": 1}, blocking=True)
     await hass.services.async_call("switch", "turn_off", {"entity_id": hint_id}, blocking=True)
-    assert float(hass.states.get(warning_id).state) == 1
-    assert hass.states.get(hint_id).state == "off"
+    assert float(state_of(hass, warning_id).state) == 1
+    assert state_of(hass, hint_id).state == "off"
 
     inject(hass, long_packet(position=100))
     await hass.async_block_till_done()
     tick(hass, freezer, 60)
     await hass.async_block_till_done()
-    assert hass.states.get(entity_id(hass, "sensor", "open_level")).state == "warning"
+    assert state_of(hass, entity_id(hass, "sensor", "open_level")).state == "warning"
 
     tick(hass, freezer, 10)  # the delayed save
     await hass.async_block_till_done()
@@ -272,12 +275,14 @@ async def test_settings_change_and_are_stored(
     assert stored["state"]["phase"] == "open"
 
     await hass.services.async_call("switch", "turn_on", {"entity_id": hint_id}, blocking=True)
-    assert hass.states.get(hint_id).state == "on"
+    assert state_of(hass, hint_id).state == "on"
 
 
 async def test_the_clock_survives_a_restart(
-    hass: HomeAssistant, entry_with_key: MockConfigEntry, hass_storage: dict[str, Any]
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, hass_storage: dict[str, Any], freezer: FrozenDateTimeFactory
 ) -> None:
+    """Until the drive is heard again the door may have been closed meanwhile:
+    no level, no message. Then the stored clock counts."""
     opened = dt_util.utcnow().timestamp() - 400  # alarm already due, not sent
     hass_storage[f"garage_door_ble.open_alarm.{entry_with_key.entry_id}"] = {
         "version": 1,
@@ -285,8 +290,65 @@ async def test_the_clock_survives_a_restart(
         "data": to_stored(AlarmSettings(), AlarmState(Phase.OPEN, opened, warned=True)),
     }
     await setup(hass, entry_with_key)
-    assert hass.states.get(entity_id(hass, "sensor", "open_level")).state == "alarm"  # before any advertisement
-    assert hass.states.get(entity_id(hass, "event", "open_alarm")).attributes["event_type"] == "alarm"
+    level_id, event_id = entity_id(hass, "sensor", "open_level"), entity_id(hass, "event", "open_alarm")
+    assert state_of(hass, level_id).state == "unknown"
+    tick(hass, freezer, 600)
+    await hass.async_block_till_done()
+    assert state_of(hass, event_id).state == "unknown"  # nothing fired
+
+    inject(hass, long_packet(position=100))
+    await hass.async_block_till_done()
+    assert state_of(hass, level_id).state == "alarm"
+    assert state_of(hass, event_id).attributes["event_type"] == "alarm"
+
+
+async def test_closed_while_home_assistant_was_down(
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, hass_storage: dict[str, Any], freezer: FrozenDateTimeFactory
+) -> None:
+    opened = dt_util.utcnow().timestamp() - 400
+    hass_storage[f"garage_door_ble.open_alarm.{entry_with_key.entry_id}"] = {
+        "version": 1,
+        "key": f"garage_door_ble.open_alarm.{entry_with_key.entry_id}",
+        "data": to_stored(AlarmSettings(), AlarmState(Phase.OPEN, opened, warned=True)),
+    }
+    await setup(hass, entry_with_key)
+    inject(hass, short_packet())  # status only, no position yet
+    await hass.async_block_till_done()
+    tick(hass, freezer, 60)
+    await hass.async_block_till_done()
+    event_id = entity_id(hass, "event", "open_alarm")
+    assert state_of(hass, event_id).state == "unknown"
+
+    inject(hass, long_packet(position=0))
+    await hass.async_block_till_done()
+    assert state_of(hass, entity_id(hass, "sensor", "open_level")).state == "closed"
+    assert state_of(hass, event_id).attributes["event_type"] == "cleared"  # the warning before the restart
+
+
+async def test_a_drive_out_of_reach_has_no_level(
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    """E.g. Bluetooth switched off at the drive: the last position may be long
+    outdated, so no level and no messages until it is heard again."""
+    await setup(hass, entry_with_key)
+    level_id, event_id = entity_id(hass, "sensor", "open_level"), entity_id(hass, "event", "open_alarm")
+    inject(hass, long_packet(position=100))
+    await hass.async_block_till_done()
+    assert state_of(hass, level_id).state == "open"
+
+    entry_with_key.runtime_data.coordinator._async_handle_unavailable(service_info(long_packet(position=100)))
+    await hass.async_block_till_done()
+    assert state_of(hass, level_id).state == "unknown"
+    assert state_of(hass, level_id).attributes.get("since") is None
+    tick(hass, freezer, 600)
+    await hass.async_block_till_done()
+    assert state_of(hass, event_id).state == "unknown"  # no warning, no alarm
+    assert state_of(hass, entity_id(hass, "button", "acknowledge_alarm")).state != "unavailable"
+
+    inject(hass, long_packet(position=99))  # Bluetooth reports only changed advertisements
+    await hass.async_block_till_done()
+    assert state_of(hass, level_id).state == "alarm"  # open all along, as far as we know
+    assert state_of(hass, event_id).attributes["event_type"] == "alarm"
 
 
 async def test_removing_the_entry_removes_the_settings(
@@ -302,11 +364,13 @@ async def test_removing_the_entry_removes_the_settings(
 
 # -- blueprint -------------------------------------------------------------------------
 
+type Blueprint = tuple[str, dict[str, list[ServiceCall]]]  # the door's alarm event, recorded service calls
+
 BLUEPRINT = Path(__file__).parents[2] / "blueprints" / "automation" / "garage_door_ble" / "tor_offen.yaml"
 
 
 @pytest.fixture
-async def blueprint_automation(hass: HomeAssistant, entry_with_key: MockConfigEntry, tmp_path: Path):
+async def blueprint_automation(hass: HomeAssistant, entry_with_key: MockConfigEntry, tmp_path: Path) -> Blueprint:
     """The blueprint as an automation for the door, a phone and a Telegram chat;
     the services it calls are recorded."""
     target = tmp_path / "blueprints" / "automation" / "garage_door_ble"
@@ -345,7 +409,9 @@ async def blueprint_automation(hass: HomeAssistant, entry_with_key: MockConfigEn
     return door, calls
 
 
-async def test_blueprint_sends_alarm_with_buttons(hass: HomeAssistant, blueprint_automation, freezer) -> None:
+async def test_blueprint_sends_alarm_with_buttons(
+    hass: HomeAssistant, blueprint_automation: Blueprint, freezer: FrozenDateTimeFactory
+) -> None:
     door, calls = blueprint_automation
     inject(hass, long_packet(position=100))
     await hass.async_block_till_done()
@@ -364,7 +430,21 @@ async def test_blueprint_sends_alarm_with_buttons(hass: HomeAssistant, blueprint
     assert telegram["inline_keyboard"] == [f"Quittieren:/GARAGE_DOOR_ACK {door}, Schließen:/GARAGE_DOOR_CLOSE {door}"]
 
 
-async def test_blueprint_acknowledge_from_the_app_and_clear(hass: HomeAssistant, blueprint_automation, freezer) -> None:
+async def test_blueprint_clears_an_alarm_right_after_it(hass: HomeAssistant, blueprint_automation: Blueprint) -> None:
+    """Runs are parallel, but each starts eagerly and sends before the next event: the clearing comes last."""
+    door, calls = blueprint_automation
+    now = dt_util.utcnow()
+    hass.states.async_set(door, now.isoformat(), {"event_type": "alarm", "since": now.isoformat()})
+    hass.states.async_set(door, (now + timedelta(seconds=1)).isoformat(), {"event_type": "cleared"})
+    await hass.async_block_till_done()
+    messages = [call.data["message"] for call in calls["notify"]]
+    assert len(messages) == 2
+    assert messages[-1] == "clear_notification"
+
+
+async def test_blueprint_acknowledge_from_the_app_and_clear(
+    hass: HomeAssistant, blueprint_automation: Blueprint, freezer: FrozenDateTimeFactory
+) -> None:
     door, calls = blueprint_automation
     inject(hass, long_packet(position=100))
     await hass.async_block_till_done()
@@ -373,7 +453,7 @@ async def test_blueprint_acknowledge_from_the_app_and_clear(hass: HomeAssistant,
 
     hass.bus.async_fire("mobile_app_notification_action", {"action": f"GARAGE_DOOR_ACK {door}"})
     await hass.async_block_till_done()
-    assert hass.states.get(door).attributes["event_type"] == "acknowledged"
+    assert state_of(hass, door).attributes["event_type"] == "acknowledged"
     assert calls["notify"][-1].data["message"] == "clear_notification"
 
     count = len(calls["notify"])
@@ -382,7 +462,9 @@ async def test_blueprint_acknowledge_from_the_app_and_clear(hass: HomeAssistant,
     assert len(calls["notify"]) == count  # no repeat after acknowledging
 
 
-async def test_blueprint_close_from_telegram(hass: HomeAssistant, blueprint_automation, freezer) -> None:
+async def test_blueprint_close_from_telegram(
+    hass: HomeAssistant, blueprint_automation: Blueprint, freezer: FrozenDateTimeFactory
+) -> None:
     door, calls = blueprint_automation
     inject(hass, long_packet(position=100))
     await hass.async_block_till_done()
@@ -390,7 +472,7 @@ async def test_blueprint_close_from_telegram(hass: HomeAssistant, blueprint_auto
     await hass.async_block_till_done()
     assert calls["notify"][-1].data["message"] == "Garage ist offen."
 
-    hass.bus.async_fire("telegram_callback", {"id": "q1", "data": f"/GARAGE_DOOR_CLOSE {door}"})
+    hass.bus.async_fire("telegram_callback", {"id": "q1", "chat_id": 4711, "data": f"/GARAGE_DOOR_CLOSE {door}"})
     for _ in range(20):  # not till done: the run waits up to 60 s for the door
         await asyncio.sleep(0)
     assert calls["answer"][-1].data["callback_query_id"] == "q1"
@@ -400,15 +482,26 @@ async def test_blueprint_close_from_telegram(hass: HomeAssistant, blueprint_auto
     assert calls["telegram"][-1].data["message"] == "❌ Garage ist nach 60 s nicht zu."
 
 
-async def test_blueprint_ignores_foreign_buttons(hass: HomeAssistant, blueprint_automation) -> None:
+async def test_blueprint_ignores_foreign_buttons(hass: HomeAssistant, blueprint_automation: Blueprint) -> None:
     _, calls = blueprint_automation
     hass.bus.async_fire("mobile_app_notification_action", {"action": "GARAGE_DOOR_CLOSE cover.someone_elses"})
-    hass.bus.async_fire("telegram_callback", {"id": "q2", "data": "/whatever"})
+    hass.bus.async_fire("telegram_callback", {"id": "q2", "chat_id": 4711, "data": "/whatever"})
     await hass.async_block_till_done()
     assert calls["close"] == [] and calls["answer"] == []
 
 
-async def test_blueprint_close_from_the_app_succeeds(hass: HomeAssistant, blueprint_automation, freezer) -> None:
+async def test_blueprint_ignores_buttons_from_other_chats(hass: HomeAssistant, blueprint_automation: Blueprint) -> None:
+    """The bot may be allowed in more chats than the one the alarm goes to."""
+    door, calls = blueprint_automation
+    hass.bus.async_fire("telegram_callback", {"id": "q3", "chat_id": 999, "data": f"/GARAGE_DOOR_CLOSE {door}"})
+    hass.bus.async_fire("telegram_callback", {"id": "q4", "data": f"/GARAGE_DOOR_ACK {door}"})
+    await hass.async_block_till_done()
+    assert calls["close"] == [] and calls["answer"] == []
+
+
+async def test_blueprint_close_from_the_app_succeeds(
+    hass: HomeAssistant, blueprint_automation: Blueprint, freezer: FrozenDateTimeFactory
+) -> None:
     door, calls = blueprint_automation
     inject(hass, long_packet(position=100))
     await hass.async_block_till_done()
@@ -425,4 +518,4 @@ async def test_blueprint_close_from_the_app_succeeds(hass: HomeAssistant, bluepr
     tick(hass, freezer, 11)  # ... and counts as resting after the settle time
     await hass.async_block_till_done()
     assert calls["telegram"][-1].data["message"] == "✅ Garage ist zu."
-    assert hass.states.get(door).attributes["event_type"] == "cleared"
+    assert state_of(hass, door).attributes["event_type"] == "cleared"

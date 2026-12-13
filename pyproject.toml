@@ -17,6 +17,7 @@ dev = [
     "aiousbwatcher==1.1.2",
     "serialx==1.15.1",
     "ruff>=0.16,<0.18",
+    "mypy>=1.18",
 ]
 
 [tool.uv]
@@ -27,6 +28,18 @@ environments = ["sys_platform == 'linux'"]
 # Pillow 12.3.0 with known vulnerabilities. Nothing of it ships with the
 # integration; drop this once that package moves to an HA with Pillow >= 13.
 override-dependencies = ["pillow>=13.0.0"]
+
+[tool.mypy]
+# Everything except the CLI (see scripts/mypy.sh): the CLI loads drive_lib as a top-level package, which in the
+# same run would be a second name for custom_components.garage_door_ble.drive_lib.
+strict = true
+explicit_package_bases = true
+mypy_path = "tests"  # like pytest's rootdir insertion: `sim_drive`, `lib.qr_texts`
+files = ["custom_components/garage_door_ble", "tests/integration", "tests/lib", "tests/sim_drive.py", "tests/scripts", "scripts"]
+
+[[tool.mypy.overrides]]
+module = ["pytest_homeassistant_custom_component.*"]
+follow_untyped_imports = true  # typed, but without a py.typed marker
 
 [tool.ruff]
 line-length = 120
@@ -55,4 +68,4 @@ testpaths = ["tests"]
 pythonpath = [".", "cli"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "--cov=custom_components/garage_door_ble --cov-report=term-missing --cov-fail-under=80"
+addopts = "--cov=custom_components/garage_door_ble --cov=cli/garage_door_ble_cli --cov-branch --cov-report=term-missing --cov-fail-under=80"

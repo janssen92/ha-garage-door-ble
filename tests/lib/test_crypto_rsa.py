@@ -30,3 +30,10 @@ def test_garbage_is_a_qr_error() -> None:
 def test_other_key_type_is_a_qr_error() -> None:
     with pytest.raises(QrFormatError):
         load_device_public_key(_der(dsa.generate_private_key(key_size=2048)))
+
+
+def test_unknown_key_algorithm_is_a_qr_error() -> None:
+    """A well-formed key of an algorithm the crypto library doesn't know (OID 1.2.3.4)."""
+    der = bytes.fromhex("300e" + "3005" + "06032a0304" + "03050000000000")
+    with pytest.raises(QrFormatError):
+        load_device_public_key(der)

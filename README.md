@@ -1,5 +1,15 @@
 # Garage Door BLE
 
+[![Tests](https://img.shields.io/github/actions/workflow/status/janssen92/ha-garage-door-ble/test.yml?branch=main&label=tests)](https://github.com/janssen92/ha-garage-door-ble/actions/workflows/test.yml)
+[![CodeQL](https://img.shields.io/github/actions/workflow/status/janssen92/ha-garage-door-ble/codeql.yml?branch=main&label=CodeQL)](https://github.com/janssen92/ha-garage-door-ble/actions/workflows/codeql.yml)
+[![Coverage](https://img.shields.io/codecov/c/github/janssen92/ha-garage-door-ble?label=coverage)](https://codecov.io/gh/janssen92/ha-garage-door-ble)
+[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=janssen92_ha-garage-door-ble&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=janssen92_ha-garage-door-ble)
+[![CodeRabbit](https://img.shields.io/coderabbit/prs/github/janssen92/ha-garage-door-ble?label=CodeRabbit%20reviews)](https://coderabbit.ai)
+[![Release](https://img.shields.io/github/v/release/janssen92/ha-garage-door-ble?include_prereleases)](https://github.com/janssen92/ha-garage-door-ble/releases)
+[![HACS](https://img.shields.io/badge/HACS-custom-41BDF5)](https://hacs.xyz/docs/faq/custom_repositories/)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5)](https://www.home-assistant.io)
+[![License](https://img.shields.io/github/license/janssen92/ha-garage-door-ble)](LICENSE)
+
 🇩🇪 [Deutsch](README.de.md)
 
 Home Assistant integration for garage door drives with **Hörmann BlueSecur** Bluetooth
@@ -13,12 +23,13 @@ Home Assistant integration for garage door drives with **Hörmann BlueSecur** Bl
 
 Without pairing (from the drive's Bluetooth advertisement):
 
-- Position, moving, pairing window, maintenance, vacation and emergency mode
+- Position, moving, maintenance, vacation and emergency mode
 - The position comes only as a scan response, which Home Assistant's mostly passive Bluetooth scanning does not
   request. So the integration asks for active scans: during every run, after start-up, every 5 min (adjustable
   under *Configure*, with the trade-offs explained there) and on the "Query position" button.
 - **Open-door alarm** per door: hint while ventilating, warning after 2 min, alarm after 5 min, repeated every
-  5 min until acknowledged or closed. All adjustable per door, survives restarts.
+  5 min until acknowledged or closed. All adjustable per door, survives restarts. While the drive is not heard
+  (after a restart, out of reach) the level is unknown and nothing goes out.
 
 After pairing (QR code of the drive, directly in the setup dialog):
 
@@ -57,6 +68,7 @@ Python ≥ 3.14.2:
 ```
 uv sync
 uv run ruff check . && uv run ruff format --check .
+uv run sh scripts/mypy.sh
 uv run pytest
 ```
 

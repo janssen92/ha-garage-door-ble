@@ -75,12 +75,6 @@ BINARY_SENSORS: tuple[DriveBinarySensorDescription, ...] = (
         entity_registry_enabled_default=False,
         value_fn=_flag("warning_time"),
     ),
-    DriveBinarySensorDescription(
-        key="admins_can_be_teached",
-        translation_key="admins_can_be_teached",
-        entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=_flag("admins_can_be_teached"),
-    ),
 )
 
 

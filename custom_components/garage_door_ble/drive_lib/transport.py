@@ -19,7 +19,8 @@ class BleTransport(ABC):
         """Raises DriveUnreachable if no connection can be established."""
 
     @abstractmethod
-    async def disconnect(self) -> None: ...
+    async def disconnect(self) -> None:
+        """Closes the connection; no-op if there is none."""
 
     @abstractmethod
     async def write(self, data: bytes) -> None:
@@ -31,11 +32,13 @@ class BleTransport(ABC):
         """Subscribes to notifications on the RX characteristic."""
 
     @abstractmethod
-    async def stop_notify(self) -> None: ...
+    async def stop_notify(self) -> None:
+        """Ends the subscription of start_notify."""
 
     @property
     @abstractmethod
-    def is_connected(self) -> bool: ...
+    def is_connected(self) -> bool:
+        """Whether the GATT connection is up."""
 
     @property
     def disconnect_reason(self) -> int | None:
@@ -46,5 +49,5 @@ class BleTransport(ABC):
         await self.connect()
         return self
 
-    async def __aexit__(self, *exc_info) -> None:
+    async def __aexit__(self, *exc_info: object) -> None:
         await self.disconnect()

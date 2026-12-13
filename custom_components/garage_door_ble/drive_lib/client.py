@@ -21,7 +21,6 @@ from .errors import (
     ChallengeMissing,
     DriveDisconnected,
     NoAcknowledgement,
-    PairingWindowClosed,
     PropertiesRejected,
     RegistrationRejected,
 )
@@ -81,7 +80,7 @@ class DriveClient:
             raise
         return self
 
-    async def __aexit__(self, *exc_info) -> None:
+    async def __aexit__(self, *exc_info: object) -> None:
         try:
             await self._transport.stop_notify()
         except Exception as exc:
@@ -253,16 +252,13 @@ class DriveClient:
         qr_text: str,
         device_address: str,
         timeout: float = 15.0,
-        *,
-        pairing_window_open: bool | None = None,
     ) -> Credentials:
         """One-time QR code registration (phase 1).
 
-        `pairing_window_open` is AdvertisementInfo.admins_can_be_teached, if the
-        caller has seen it: the drive doesn't say why it ignores a registration, so
-        this is the only way to name a closed pairing window.
+        Outside its pairing window the drive just doesn't answer (NoAcknowledgement);
+        no advertised flag tells that beforehand.
 
-        Raises QrFormatError, PairingWindowClosed, ChallengeMissing, RegistrationRejected,
+        Raises QrFormatError, ChallengeMissing, RegistrationRejected,
         NoAcknowledgement or DriveDisconnected.
 
         Sends two commands as a sequence (SAL.BlueConnect.API.Keys.KeyChain.RegisterRoot):
@@ -270,8 +266,6 @@ class DriveClient:
         REGISTER_ROOT (HMAC-signed with the same register_key).
         """
         qr = QrText.parse(qr_text)
-        if pairing_window_open is False:
-            raise PairingWindowClosed
         self._challenge()  # don't start what the second command couldn't finish
 
         device_pubkey = load_device_public_key(qr.public_key_der)

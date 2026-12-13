@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from bleak import BleakScanner
+from bleak.backends.device import BLEDevice
+from bleak.backends.scanner import AdvertisementData
 
 from .advertisement import COMPANY_ID, AdvertisementInfo
 from .devices import load_device_registry
@@ -38,7 +40,7 @@ async def scan_devices(
     rssi_by_address: dict[str, int] = {}
     known_classes = {addr.upper(): info.product_class for addr, info in load_device_registry(config_dir).items()}
 
-    def _on_detection(device, adv_data) -> None:
+    def _on_detection(device: BLEDevice, adv_data: AdvertisementData) -> None:
         if BC_SERVICE.lower() not in [u.lower() for u in adv_data.service_uuids]:
             return
         rssi_by_address[device.address] = adv_data.rssi

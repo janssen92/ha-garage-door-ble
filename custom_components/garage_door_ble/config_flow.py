@@ -51,7 +51,6 @@ from .const import (
     DOMAIN,
     MANUFACTURER_ID,
     MAX_SCAN_INTERVAL,
-    STATUS_PACKET_TTL,
 )
 from .controller import async_register
 from .drive_lib import (
@@ -61,7 +60,6 @@ from .drive_lib import (
     DriveError,
     DriveUnreachable,
     NoAcknowledgement,
-    PairingWindowClosed,
     QrFormatError,
     QrSerialMismatch,
     RegistrationRejected,
@@ -108,11 +106,8 @@ def _key_data(credentials: Credentials) -> dict[str, Any]:
 
 class _Advertisement:
     """The drive sends two packets - the long one with the serial number, the
-    short one with the status flags (pairing window) - and Bluetooth hands over
-    only the latest. Keeps both, like the coordinator.
-
-    An idle drive sends almost only the long packet, so the short one can be
-    old: the pairing window counts only while it is fresh."""
+    short one with the status flags - and Bluetooth hands over only the latest.
+    Keeps both, like the coordinator."""
 
     def __init__(self) -> None:
         self._packets: dict[bool, tuple[bytes, float]] = {}  # is it the long packet? -> payload, when seen
@@ -128,13 +123,6 @@ class _Advertisement:
     def status_seen_since(self, since: float) -> bool:
         short = self._packets.get(False)
         return short is not None and short[1] >= since
-
-    def pairing_window_open(self, now: float) -> bool | None:
-        """None if unknown - then only the drive itself can tell."""
-        short = self._packets.get(False)
-        if short is None or now - short[1] >= STATUS_PACKET_TTL or self.info is None:
-            return None
-        return self.info.admins_can_be_teached
 
 
 class _MovementWatch:
@@ -174,7 +162,7 @@ def pairing_error(exc: DriveError | ValueError) -> str:
         case QrSerialMismatch():
             return "qr_wrong_drive"
         # Outside its pairing window the drive just doesn't answer (live).
-        case PairingWindowClosed() | NoAcknowledgement():
+        case NoAcknowledgement():
             return "pairing_window_closed"
         case RegistrationRejected():
             return "registration_rejected"
@@ -182,8 +170,7 @@ def pairing_error(exc: DriveError | ValueError) -> str:
             return "disconnected"
         case DriveUnreachable():
             return "cannot_connect"
-        case _:
-            return "unknown"
+    return "unknown"
 
 
 class DriveConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -363,17 +350,13 @@ class DriveConfigFlow(ConfigFlow, domain=DOMAIN):
         assert self._address is not None
         qr = QrText.parse(qr_text)
         load_device_public_key(qr.public_key_der)  # a broken key is a QR error, before waking the drive
-        # The latest advertisement: the pairing window may have opened in the meantime.
+        # The latest advertisement: the serial number may have come in the meantime.
         self._advertisement.add(async_last_service_info(self.hass, self._address, connectable=False))
         info = self._info
         if info is not None and info.serial_no is not None:
             qr.ensure_matches(info.serial_no)
-        window_open = self._advertisement.pairing_window_open(time.monotonic())
-        if window_open is False:
-            raise PairingWindowClosed  # no need to wake the drive for that
-        return await async_register(
-            self.hass, self._address, self._default_title(), qr_text, pairing_window_open=window_open
-        )
+        # No advertised flag tells whether the drive accepts a pairing, only the drive can.
+        return await async_register(self.hass, self._address, self._default_title(), qr_text)
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Pair a sensors-only drive later, or pair again (e.g. after a Bluetooth reset)."""

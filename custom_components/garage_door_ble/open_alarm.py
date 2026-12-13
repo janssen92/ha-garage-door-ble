@@ -9,6 +9,11 @@ notified how is up to the user (blueprint).
 The logic is pure (`advance`, `acknowledge`, `level`, `next_deadline`, times in
 seconds since the epoch, so the state survives a restart); `OpenAlarm` ties it
 to the advertisement, a timer and a store.
+
+The alarm follows only a drive that is heard: after a restart until the first
+position comes in, and while Home Assistant marks the drive unavailable (out of
+reach, Bluetooth off), the door may have been closed meanwhile - no level, no
+messages, the stored clock waits.
 """
 
 from __future__ import annotations
@@ -221,13 +226,20 @@ class OpenAlarm:
         self._cancel_timer: CALLBACK_TYPE | None = None
 
     @property
+    def _live(self) -> bool:
+        """The drive is heard and its position known since the start."""
+        return self._coordinator.available and self._coordinator.position is not None
+
+    @property
     def level(self) -> Level | None:
+        if not self._live:
+            return None
         return level(self.state, dt_util.utcnow().timestamp(), self.settings)
 
     @property
     def since(self) -> str | None:
         """When the door entered its phase (ISO), None while unknown."""
-        if self.state.phase is None:
+        if self.state.phase is None or not self._live:
             return None
         return dt_util.utc_from_timestamp(self.state.since).isoformat()
 
@@ -269,6 +281,10 @@ class OpenAlarm:
 
     @callback
     def _async_update(self) -> None:
+        if not self._live:
+            self._cancel()
+            self._notify()
+            return
         now = dt_util.utcnow().timestamp()
         self._apply(*advance(self.state, self._coordinator.position, now, self.settings))
 
@@ -283,6 +299,9 @@ class OpenAlarm:
             for on_event in list(self._listeners.events):
                 on_event(event)
         self._schedule()
+        self._notify()
+
+    def _notify(self) -> None:
         for update in list(self._listeners.changed):
             update()
 

@@ -5,9 +5,13 @@ WITHOUT a root key.
 
 Reconstructed from SAL.BlueConnect.API.Devices.Info.DeviceData (BLEAdvertisementData.cs,
 BlueSecurAdvertisementService.cs, ServiceProduct.cs, product-specific *AdvertisementService.cs)
-and verified empirically against a real, freshly reset drive: after a reset via
-menu 19/parameter 02, `admins_can_be_teached` reliably flipped from False to
-True - confirming the bit position.
+and checked against real drives.
+
+Status bit 6 (0x20) is named AdminsCanBeTeached in the app and was read as "the
+drive accepts a new pairing". Upstream saw it flip from False to True after a
+Bluetooth reset, but paired drives were seen sending it for days on end, also
+while they refused a pairing - so its meaning is unclear and nothing relies on
+it: `status_bit6`.
 
 Important quirk: the device sends the content for Company ID 1972 across two
 different, alternating manufacturer-data packets (6 and 17 bytes on our test
@@ -103,7 +107,7 @@ class AdvertisementInfo:
     clock_time_set: bool | None = None
     protection_active: bool | None = None
     admin_teached: bool | None = None
-    admins_can_be_teached: bool | None = None
+    status_bit6: bool | None = None  # meaning unclear, see the module docstring
 
     in_action: bool | None = None
     opening_time: bool | None = None
@@ -198,7 +202,7 @@ class AdvertisementInfo:
         self.clock_time_set = _bit(status_byte, 3)
         self.admin_teached = _bit(status_byte, 4)
         self.protection_active = _bit(status_byte, 5)
-        self.admins_can_be_teached = _bit(status_byte, 6)
+        self.status_bit6 = _bit(status_byte, 6)
         self.in_action = _bit(status_byte, 7)
         self.opening_time = _bit(status_byte, 8)
 

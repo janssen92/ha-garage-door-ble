@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Protocol
 
 from bleak import BleakClient
+from bleak.backends.characteristic import BleakGATTCharacteristic
 from bleak.exc import BleakError
 
 from .errors import DriveUnreachable
@@ -16,6 +18,36 @@ from .transport import BleTransport
 # ESPHome BT proxies connect with 6-9, i.e. partly below that range. Whether the
 # drive insists on it is unproven: it keeps an idle link for 10 s either way.
 CONNECTION_PARAMS = (9, 12, 0, 300)
+
+
+class GattClient(Protocol):
+    """What the transport uses of a bleak client: `BleakClient` and the clients of
+    Home Assistant's Bluetooth stack (which subclass it) have it."""
+
+    @property
+    def is_connected(self) -> bool:
+        """Whether the link is up."""
+
+    @property
+    def mtu_size(self) -> int:
+        """The negotiated ATT MTU."""
+
+    async def connect(self) -> None:
+        """Connects to the drive."""
+
+    async def disconnect(self) -> None:
+        """Ends the link."""
+
+    async def write_gatt_char(self, char_specifier: str, data: bytes, /, response: bool) -> None:
+        """Writes to a characteristic."""
+
+    async def start_notify(
+        self, char_specifier: str, callback: Callable[[BleakGATTCharacteristic, bytearray], None], /
+    ) -> None:
+        """Subscribes to a characteristic's notifications."""
+
+    async def stop_notify(self, char_specifier: str, /) -> None:
+        """Ends the subscription."""
 
 
 class BleakTransport(BleTransport):
@@ -39,7 +71,7 @@ class BleakTransport(BleTransport):
         adapter: str | None = None,
         on_log: Callable[[str], None] | None = None,
         *,
-        client: BleakClient | None = None,
+        client: GattClient | None = None,
         disconnect_reason: Callable[[], int | None] | None = None,
     ):
         if client is None and address is None:
@@ -47,7 +79,7 @@ class BleakTransport(BleTransport):
         self._address = address
         self._adapter = adapter
         self._on_log = on_log or (lambda msg: None)
-        self._client: BleakClient | None = client
+        self._client: GattClient | None = client
         self._owns_client = client is None
         # bleak has no API for the reason; whoever built the client may know it.
         self._disconnect_reason = disconnect_reason or (lambda: None)
@@ -55,7 +87,7 @@ class BleakTransport(BleTransport):
     @classmethod
     def from_client(
         cls,
-        client: BleakClient,
+        client: GattClient,
         on_log: Callable[[str], None] | None = None,
         disconnect_reason: Callable[[], int | None] | None = None,
     ) -> BleakTransport:
@@ -68,6 +100,7 @@ class BleakTransport(BleTransport):
 
     async def connect(self) -> None:
         if self._client is None:
+            assert self._address is not None, "neither an address nor a client"
             self._client = BleakClient(
                 self._address, adapter=self._adapter, disconnected_callback=self._on_disconnected
             )
@@ -115,7 +148,7 @@ class BleakTransport(BleTransport):
     async def start_notify(self, callback: Callable[[bytes], None]) -> None:
         assert self._client is not None, "not connected"
 
-        def _on_notify(_, data: bytearray) -> None:
+        def _on_notify(_: BleakGATTCharacteristic, data: bytearray) -> None:
             callback(bytes(data))
 
         await self._client.start_notify(BC_RX, _on_notify)

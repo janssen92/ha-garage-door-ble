@@ -33,7 +33,7 @@ import asyncio
 import sys
 import time
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 
 from bleak.exc import BleakError
@@ -52,7 +52,6 @@ from drive_lib import (
     DriveMenuTable,
     DriveUnreachable,
     NoAcknowledgement,
-    PairingWindowClosed,
     QrFormatError,
     QrSerialMismatch,
     QrText,
@@ -86,7 +85,7 @@ def log(msg: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", file=sys.stderr)
 
 
-def _open_radio(args):
+def _open_radio(args: argparse.Namespace) -> AbstractAsyncContextManager[Radio]:
     return open_radio(args.proxy, args.adapter, log)
 
 
@@ -100,7 +99,7 @@ async def _connected(radio: Radio, address: str) -> AsyncIterator[DriveClient]:
         yield client
 
 
-async def cmd_scan(args) -> None:
+async def cmd_scan(args: argparse.Namespace) -> None:
     known = known_qr_serial_map(config_dir=args.config_dir)
 
     log(f"Scanning for {args.timeout:.0f}s for BlueSecur drives...")
@@ -116,7 +115,7 @@ async def cmd_scan(args) -> None:
         return
     for info in devices:
         print(f"\n{info.address}  (RSSI {info.rssi} dBm)")
-        if info.product_class is not None:
+        if info.product_class is not None and info.product_id is not None:
             device_info = DeviceInfo(
                 info.address, info.product_class, info.product_id, info.product_name, info.serial_no
             )
@@ -128,7 +127,7 @@ async def cmd_scan(args) -> None:
             print(f"  QR code known:          {qr_status}")
         if info.admin_teached is not None:
             print(f"  Admin taught:           {info.admin_teached}")
-            print(f"  New registration ok:    {info.admins_can_be_teached}")
+            print(f"  Status bit 6 (unclear): {info.status_bit6}")
             print(f"  Protection active:      {info.protection_active}")
             print(f"  Clock set:              {info.clock_time_set}")
             print(f"  In motion:              {info.in_action}")
@@ -150,12 +149,12 @@ async def cmd_scan(args) -> None:
         print(f"  Raw data (Manufacturer Data 1972): {info.raw_manufacturer_data}")
 
 
-async def cmd_save_qr(args) -> None:
+async def cmd_save_qr(args: argparse.Namespace) -> None:
     saved_path = save_qr(args.content, config_dir=args.config_dir)
     log(f"QR code saved to {saved_path}")
 
 
-async def _find_drive(args, radio: Radio) -> AdvertisementInfo:
+async def _find_drive(args: argparse.Namespace, radio: Radio) -> AdvertisementInfo:
     log(f"Looking for {args.address} (scanning for {args.timeout:.0f}s)...")
     devices = await scan_devices(
         timeout=args.timeout, adapter=args.adapter, config_dir=args.config_dir, scanner_factory=radio.scanner_factory
@@ -166,7 +165,7 @@ async def _find_drive(args, radio: Radio) -> AdvertisementInfo:
     raise DriveUnreachable(f"{args.address} not found - out of range?")
 
 
-def _qr_for_drive(args, drive: AdvertisementInfo) -> str:
+def _qr_for_drive(args: argparse.Namespace, drive: AdvertisementInfo) -> str:
     """The QR text to register with, checked against the drive's serial number."""
     if args.qr_file:
         qr_text = Path(args.qr_file).read_text()
@@ -176,13 +175,14 @@ def _qr_for_drive(args, drive: AdvertisementInfo) -> str:
         else:
             qr.ensure_matches(drive.serial_no)
         return qr_text
-    qr_text = known_qr_serial_map(config_dir=args.config_dir).get(drive.serial_no)
-    if qr_text is None:
+    known = known_qr_serial_map(config_dir=args.config_dir)
+    saved = known.get(drive.serial_no) if drive.serial_no is not None else None
+    if saved is None:
         raise SystemExit(f"No saved QR code matches {args.address} - run 'save-qr' first or pass --qr-file.")
-    return qr_text
+    return saved
 
 
-def _prepare_key_path(args) -> Path:
+def _prepare_key_path(args: argparse.Namespace) -> Path:
     """Everything that could keep us from storing the key must fail before the
     registration: the drive hands the key out only once."""
     path = Path(args.key_file) if args.key_file else default_credentials_path(args.address, args.config_dir)
@@ -195,23 +195,17 @@ def _prepare_key_path(args) -> Path:
     return path
 
 
-async def cmd_register(args) -> None:
+async def cmd_register(args: argparse.Namespace) -> None:
     key_path = _prepare_key_path(args)
 
     async with _open_radio(args) as radio:
         drive = await _find_drive(args, radio)
         qr_text = _qr_for_drive(args, drive)
-        if drive.admins_can_be_teached is False:
-            raise PairingWindowClosed
-        if drive.admins_can_be_teached is None:
-            log("The drive didn't advertise whether it accepts a registration, trying anyway.")
 
         async with _connected(radio, args.address) as client:
             log("Sending registration...")
             try:
-                credentials = await client.register(
-                    qr_text, args.address, pairing_window_open=drive.admins_can_be_teached
-                )
+                credentials = await client.register(qr_text, args.address)
             except (DriveDisconnected, NoAcknowledgement) as exc:
                 if exc.outcome_unknown:
                     log("The drive may be registered without us having its key. Check 'scan' before trying again.")
@@ -239,7 +233,7 @@ async def cmd_register(args) -> None:
     )
 
 
-def _load_credentials(args) -> Credentials:
+def _load_credentials(args: argparse.Namespace) -> Credentials:
     if args.key_file:
         return Credentials.load(args.key_file)
     if args.address:
@@ -252,7 +246,7 @@ def _load_credentials(args) -> Credentials:
     return credentials
 
 
-async def cmd_exec(args) -> None:
+async def cmd_exec(args: argparse.Namespace) -> None:
     credentials = _load_credentials(args)
     address = args.address or credentials.device_address
     channel = GATE_ACTIONS[args.action]
@@ -278,7 +272,7 @@ def _menu_group_or_exit(table: DriveMenuTable, menu_number: int) -> int:
     return group
 
 
-def _resolve_menu_table(args, credentials: Credentials) -> DriveMenuTable:
+def _resolve_menu_table(args: argparse.Namespace, credentials: Credentials) -> DriveMenuTable:
     """Figures out which drive_lib.menu_settings.DriveMenuTable applies to this drive
     from the device registry (see 'scan'/'register'/list-devices - a plain 'scan' near the
     drive is enough, no credentials/pairing needed for that part)."""
@@ -297,7 +291,7 @@ def _resolve_menu_table(args, credentials: Credentials) -> DriveMenuTable:
     return table
 
 
-async def cmd_menu_get(args) -> None:
+async def cmd_menu_get(args: argparse.Namespace) -> None:
     credentials = _load_credentials(args)
     address = args.address or credentials.device_address
     table = _resolve_menu_table(args, credentials)
@@ -319,7 +313,7 @@ async def cmd_menu_get(args) -> None:
         print(f"menu {setting.menu_number:>3} {label}: {value}{text}")
 
 
-async def cmd_menu_set(args) -> None:
+async def cmd_menu_set(args: argparse.Namespace) -> None:
     credentials = _load_credentials(args)
     address = args.address or credentials.device_address
     table = _resolve_menu_table(args, credentials)
@@ -338,7 +332,7 @@ async def cmd_menu_set(args) -> None:
     log("Done.")
 
 
-async def cmd_list_devices(args) -> None:
+async def cmd_list_devices(args: argparse.Namespace) -> None:
     """Lists every drive we know the product type of (from 'scan' and/or 'register') -
     'registered' below means we also hold credentials for it (see 'register'), not just
     that we've seen its advertisement."""
@@ -359,7 +353,7 @@ async def cmd_list_devices(args) -> None:
         )
 
 
-async def cmd_view_log(args) -> None:
+async def cmd_view_log(args: argparse.Namespace) -> None:
     credentials = _load_credentials(args)
     address = args.address or credentials.device_address
 
@@ -398,7 +392,7 @@ class _HelpFormatter(argparse.RawDescriptionHelpFormatter):
     """Wider than argparse's default so the example invocations in the
     subcommand list (see `help=` below) don't get truncated."""
 
-    def __init__(self, prog):
+    def __init__(self, prog: str) -> None:
         super().__init__(prog, max_help_position=52, width=100)
 
 

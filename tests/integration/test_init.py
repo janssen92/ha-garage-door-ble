@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 from pytest_homeassistant_custom_component.components.diagnostics import get_diagnostics_for_config_entry
+from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.garage_door_ble.const import (
     CONF_PRODUCT_CLASS,
@@ -17,7 +21,7 @@ from custom_components.garage_door_ble.const import (
     DOMAIN,
 )
 
-from .conftest import ADDRESS, SERIAL, inject, long_packet, short_packet
+from .conftest import ADDRESS, SERIAL, inject, long_packet, short_packet, state_of
 
 COVER = "cover.garage"
 POSITION = "sensor.garage_position"
@@ -46,12 +50,12 @@ async def test_long_packet_only_gives_position(hass: HomeAssistant, entry_with_k
     inject(hass, long_packet(position=40))
     await hass.async_block_till_done()
 
-    assert hass.states.get(POSITION).state == "40.0"
-    assert hass.states.get(COVER).state == "open"
-    assert hass.states.get(COVER).attributes["current_position"] == 40
-    assert hass.states.get(MOVING).state == "off"  # the first position seen is no run
+    assert state_of(hass, POSITION).state == "40.0"
+    assert state_of(hass, COVER).state == "open"
+    assert state_of(hass, COVER).attributes["current_position"] == 40
+    assert state_of(hass, MOVING).state == "off"  # the first position seen is no run
     # status flags need the short packet
-    assert hass.states.get(BATTERY).state == STATE_UNKNOWN
+    assert state_of(hass, BATTERY).state == STATE_UNKNOWN
 
 
 async def test_both_packets_learn_product_and_flags(
@@ -62,65 +66,66 @@ async def test_both_packets_learn_product_and_flags(
     inject(hass, long_packet(position=0))
     await hass.async_block_till_done()
 
-    assert hass.states.get(BATTERY).state == "on"
-    assert hass.states.get(MOVING).state == "off"
-    assert hass.states.get(POSITION).state == "0.0"
+    assert state_of(hass, BATTERY).state == "on"
+    assert state_of(hass, MOVING).state == "off"
+    assert state_of(hass, POSITION).state == "0.0"
     assert entry_sensors_only.data[CONF_PRODUCT_CLASS] == 2
     assert entry_sensors_only.data[CONF_PRODUCT_NAME] == "Supramatic Serie 4"
     assert entry_sensors_only.data[CONF_SERIAL_NO] == str(SERIAL)
     device = device_registry.async_get_device_by_identifier((DOMAIN, ADDRESS), entry_sensors_only.entry_id)
+    assert device is not None
     assert device.model == "Supramatic Serie 4"
     assert device.serial_number == str(SERIAL)
 
 
 async def test_the_status_packet_alone_gives_the_flags(
-    hass: HomeAssistant, entry_sensors_only: MockConfigEntry, freezer
+    hass: HomeAssistant, entry_sensors_only: MockConfigEntry, freezer: FrozenDateTimeFactory
 ) -> None:
     """A passive scanner may see only the status packet of a resting drive."""
     await _setup(hass, entry_sensors_only)
     inject(hass, short_packet(position=0, low_battery=True))
     await hass.async_block_till_done()
 
-    assert hass.states.get(BATTERY).state == "on"
-    assert hass.states.get(MOVING).state == "off"
-    assert hass.states.get(POSITION).state == "unknown"
+    assert state_of(hass, BATTERY).state == "on"
+    assert state_of(hass, MOVING).state == "off"
+    assert state_of(hass, POSITION).state == "unknown"
     assert entry_sensors_only.data[CONF_PRODUCT_NAME] == "Supramatic Serie 4"
 
     # Repeated unchanged, the packet is not reported again: its moving flag gets stale.
     freezer.tick(31)
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
-    assert hass.states.get(MOVING).state == "unknown"
-    assert hass.states.get(BATTERY).state == "on"
+    assert state_of(hass, MOVING).state == "unknown"
+    assert state_of(hass, BATTERY).state == "on"
 
 
 async def test_moving_from_status_flag_then_position(
-    hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer: FrozenDateTimeFactory
 ) -> None:
     await _setup(hass, entry_with_key)
     inject(hass, short_packet(position=10, moving=True))
     inject(hass, long_packet(position=10))
     await hass.async_block_till_done()
-    assert hass.states.get(MOVING).state == "on"
+    assert state_of(hass, MOVING).state == "on"
 
     # The status packet goes stale; position changes still mean movement
     freezer.tick(31)
     inject(hass, long_packet(position=20))
     await hass.async_block_till_done()
-    assert hass.states.get(MOVING).state == "on"
-    assert hass.states.get(COVER).state == "opening"
+    assert state_of(hass, MOVING).state == "on"
+    assert state_of(hass, COVER).state == "opening"
 
     inject(hass, long_packet(position=15))
     await hass.async_block_till_done()
-    assert hass.states.get(COVER).state == "closing"
+    assert state_of(hass, COVER).state == "closing"
 
     # Position settled - the drive keeps repeating the identical packet, which
     # Bluetooth does not report again, so the coordinator's timer has to notice.
     freezer.tick(11)
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
-    assert hass.states.get(MOVING).state == "off"
-    assert hass.states.get(COVER).state == "open"
+    assert state_of(hass, MOVING).state == "off"
+    assert state_of(hass, COVER).state == "open"
 
 
 async def test_positions_after_an_idle_status_mean_moving(hass: HomeAssistant, entry_with_key: MockConfigEntry) -> None:
@@ -131,15 +136,15 @@ async def test_positions_after_an_idle_status_mean_moving(hass: HomeAssistant, e
     inject(hass, long_packet(position=100))
     inject(hass, long_packet(position=95))  # one change: may be the last packet of a run
     await hass.async_block_till_done()
-    assert hass.states.get(MOVING).state == "off"
+    assert state_of(hass, MOVING).state == "off"
     inject(hass, long_packet(position=90))
     await hass.async_block_till_done()
-    assert hass.states.get(MOVING).state == "on"
-    assert hass.states.get(COVER).state == "closing"
+    assert state_of(hass, MOVING).state == "on"
+    assert state_of(hass, COVER).state == "closing"
 
     inject(hass, short_packet(position=90))  # a new status packet counts again
     await hass.async_block_till_done()
-    assert hass.states.get(MOVING).state == "off"
+    assert state_of(hass, MOVING).state == "off"
 
 
 async def test_unload(hass: HomeAssistant, entry_with_key: MockConfigEntry) -> None:
@@ -148,11 +153,13 @@ async def test_unload(hass: HomeAssistant, entry_with_key: MockConfigEntry) -> N
     assert entry_with_key.state is ConfigEntryState.NOT_LOADED
 
 
-async def test_diagnostics_redact_key(hass: HomeAssistant, entry_with_key: MockConfigEntry, hass_client) -> None:
+async def test_diagnostics_redact_key(
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, hass_client: ClientSessionGenerator
+) -> None:
     await _setup(hass, entry_with_key)
     inject(hass, long_packet(position=40))
     await hass.async_block_till_done()
-    diagnostics = await get_diagnostics_for_config_entry(hass, hass_client, entry_with_key)
+    diagnostics: dict[str, Any] = await get_diagnostics_for_config_entry(hass, hass_client, entry_with_key)
     assert diagnostics["entry"]["data"][CONF_ROOT_KEY] == "**REDACTED**"
     for key in ("qr_prefix", "serial_no", "address"):
         assert diagnostics["entry"]["data"].get(key, "**REDACTED**") == "**REDACTED**"

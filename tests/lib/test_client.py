@@ -1,13 +1,15 @@
 import asyncio
 import base64
 import os
+import secrets
 import struct
+import time
+from collections.abc import Callable, Coroutine
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-import custom_components.garage_door_ble.drive_lib.client as client_module
 from custom_components.garage_door_ble.drive_lib import protocol as p
 from custom_components.garage_door_ble.drive_lib.client import DriveClient
 from custom_components.garage_door_ble.drive_lib.credentials import Credentials
@@ -15,7 +17,6 @@ from custom_components.garage_door_ble.drive_lib.errors import (
     ChallengeMissing,
     DriveDisconnected,
     NoAcknowledgement,
-    PairingWindowClosed,
     PropertiesRejected,
     RegistrationRejected,
 )
@@ -29,24 +30,24 @@ class FakeTransport(BleTransport):
     Mirrors the pattern validated live against a real Supramatic E4 (see the scratchpad
     scripts this was adapted from)."""
 
-    def __init__(self):
-        self._callback = None
+    def __init__(self) -> None:
+        self._callback: Callable[[bytes], None] | None = None
         self.written: list[bytes] = []
         self._connected = False
         self._reason: int | None = None
 
-    async def connect(self):
+    async def connect(self) -> None:
         self._connected = True
 
-    async def disconnect(self):
+    async def disconnect(self) -> None:
         self._connected = False
 
     @property
-    def is_connected(self):
+    def is_connected(self) -> bool:
         return self._connected
 
     @property
-    def disconnect_reason(self):
+    def disconnect_reason(self) -> int | None:
         return self._reason
 
     def drop(self, reason: int | None = None) -> None:
@@ -54,10 +55,10 @@ class FakeTransport(BleTransport):
         self._connected = False
         self._reason = reason
 
-    async def start_notify(self, callback):
+    async def start_notify(self, callback: Callable[[bytes], None]) -> None:
         self._callback = callback
 
-    async def stop_notify(self):
+    async def stop_notify(self) -> None:
         pass
 
     async def write(self, data: bytes) -> None:
@@ -66,7 +67,14 @@ class FakeTransport(BleTransport):
         self.written.append(data)
 
     def notify(self, data: bytes) -> None:
+        assert self._callback is not None, "not subscribed"
         self._callback(data)
+
+
+def _challenge(client: DriveClient) -> bytes:
+    """The challenge of the drive's last signed notification."""
+    assert client._last_signed is not None
+    return client._last_signed.challenge
 
 
 def make_signed_notification_frame(challenge: bytes, notif_type: int, payload: bytes) -> bytes:
@@ -89,10 +97,10 @@ async def _enable(client: DriveClient, transport: FakeTransport) -> None:
     await client.wait_for_any_notification(timeout=2.0)
 
 
-async def test_register_success(monkeypatch):
+async def test_register_success(monkeypatch: pytest.MonkeyPatch) -> None:
     qr_text, _private_key = _make_qr_text()
     fixed_register_key = bytes(range(32))
-    monkeypatch.setattr(client_module.secrets, "token_bytes", lambda n: fixed_register_key)
+    monkeypatch.setattr(secrets, "token_bytes", lambda n: fixed_register_key)
 
     transport = FakeTransport()
     async with DriveClient(transport) as client:
@@ -101,11 +109,11 @@ async def test_register_success(monkeypatch):
         device_wire_value = os.urandom(32)
         expected_root_key = p.xor_bytes(device_wire_value, fixed_register_key)
 
-        async def responder():
+        async def responder() -> None:
             await asyncio.sleep(0.02)
             transport.notify(make_encrypted_ack_frame(p.ENCRYPTED_ACK_COMPLETE))
             await asyncio.sleep(0.02)
-            chal = client._last_signed.challenge
+            chal = _challenge(client)
             rest = struct.pack("<H", 42) + device_wire_value
             transport.notify(make_signed_notification_frame(chal, p.NOTIF_ROOT_KEY, rest))
 
@@ -118,7 +126,10 @@ async def test_register_success(monkeypatch):
         assert creds.qr_prefix == PREFIX_V2
 
 
-async def _register(respond, *, answer_timeout: float = 2.0, **kwargs) -> Credentials:
+type Respond = Callable[[DriveClient, FakeTransport], Coroutine[None, None, None]]
+
+
+async def _register(respond: Respond, *, answer_timeout: float = 2.0) -> Credentials:
     """Runs a registration against `respond(client, transport)`, which plays the drive."""
     qr_text, _private_key = _make_qr_text()
     transport = FakeTransport()
@@ -126,13 +137,13 @@ async def _register(respond, *, answer_timeout: float = 2.0, **kwargs) -> Creden
         await _enable(client, transport)
         drive = asyncio.create_task(respond(client, transport))
         try:
-            return await client.register(qr_text, "AA:BB:CC:DD:EE:FF", timeout=answer_timeout, **kwargs)
+            return await client.register(qr_text, "AA:BB:CC:DD:EE:FF", timeout=answer_timeout)
         finally:
             await drive
 
 
-async def test_register_rejected_by_the_drive():
-    async def respond(client, transport):
+async def test_register_rejected_by_the_drive() -> None:
+    async def respond(client: DriveClient, transport: FakeTransport) -> None:
         await asyncio.sleep(0.02)
         transport.notify(make_encrypted_ack_frame(p.ENCRYPTED_ACK_ERROR))
 
@@ -140,8 +151,8 @@ async def test_register_rejected_by_the_drive():
         await _register(respond)
 
 
-async def test_register_without_root_key_but_link_up():
-    async def respond(client, transport):
+async def test_register_without_root_key_but_link_up() -> None:
+    async def respond(client: DriveClient, transport: FakeTransport) -> None:
         await asyncio.sleep(0.02)
         transport.notify(make_encrypted_ack_frame(p.ENCRYPTED_ACK_COMPLETE))
 
@@ -150,15 +161,15 @@ async def test_register_without_root_key_but_link_up():
     assert err.value.outcome_unknown
 
 
-async def test_register_with_a_truncated_root_key_is_outcome_unknown():
+async def test_register_with_a_truncated_root_key_is_outcome_unknown() -> None:
     """The drive has registered us, but the key did not arrive in full: the user
     must learn that the outcome is unclear (Bluetooth reset), not get a crash."""
 
-    async def respond(client, transport):
+    async def respond(client: DriveClient, transport: FakeTransport) -> None:
         await asyncio.sleep(0.02)
         transport.notify(make_encrypted_ack_frame(p.ENCRYPTED_ACK_COMPLETE))
         await asyncio.sleep(0.02)
-        chal = client._last_signed.challenge
+        chal = _challenge(client)
         transport.notify(make_signed_notification_frame(chal, p.NOTIF_ROOT_KEY, struct.pack("<H", 42) + bytes(20)))
 
     with pytest.raises(NoAcknowledgement, match="may have carried out") as err:
@@ -166,16 +177,16 @@ async def test_register_with_a_truncated_root_key_is_outcome_unknown():
     assert err.value.outcome_unknown
 
 
-async def test_garbled_notification_does_not_escape_the_callback():
+async def test_garbled_notification_does_not_escape_the_callback() -> None:
     transport = FakeTransport()
     async with DriveClient(transport) as client:
         await _enable(client, transport)
-        chal = client._last_signed.challenge
+        chal = _challenge(client)
         transport.notify(make_signed_notification_frame(chal, p.NOTIF_PROPERTIES_LIST, bytes([3, 5])))
-        assert client._last_signed.challenge == chal  # dropped, the last good one stays
+        assert _challenge(client) == chal  # dropped, the last good one stays
 
 
-async def test_nothing_is_sent_without_a_challenge():
+async def test_nothing_is_sent_without_a_challenge() -> None:
     creds = Credentials(device_address="AA:BB:CC:DD:EE:FF", root_id=7, root_key=os.urandom(32))
     transport = FakeTransport()
     async with DriveClient(transport) as client:
@@ -186,8 +197,8 @@ async def test_nothing_is_sent_without_a_challenge():
     assert transport.written == []
 
 
-async def test_register_drive_disconnects_before_the_acknowledgement():
-    async def respond(client, transport):
+async def test_register_drive_disconnects_before_the_acknowledgement() -> None:
+    async def respond(client: DriveClient, transport: FakeTransport) -> None:
         await asyncio.sleep(0.02)
         transport.drop(0x3B)
 
@@ -197,8 +208,8 @@ async def test_register_drive_disconnects_before_the_acknowledgement():
     assert not err.value.outcome_unknown
 
 
-async def test_register_drive_disconnects_after_register_root():
-    async def respond(client, transport):
+async def test_register_drive_disconnects_after_register_root() -> None:
+    async def respond(client: DriveClient, transport: FakeTransport) -> None:
         await asyncio.sleep(0.02)
         transport.notify(make_encrypted_ack_frame(p.ENCRYPTED_ACK_COMPLETE))
         await asyncio.sleep(0.05)
@@ -210,19 +221,11 @@ async def test_register_drive_disconnects_after_register_root():
     assert err.value.outcome_unknown
 
 
-async def test_register_closed_pairing_window_sends_nothing():
-    transport = FakeTransport()
-    async with DriveClient(transport) as client:
-        with pytest.raises(PairingWindowClosed):
-            await client.register(_make_qr_text()[0], "AA:BB:CC:DD:EE:FF", pairing_window_open=False)
-    assert transport.written == []
-
-
-async def test_register_keeps_a_root_key_followed_by_other_events():
+async def test_register_keeps_a_root_key_followed_by_other_events() -> None:
     """The drive sends the root key once. Neither a notification right behind it
     nor the drive closing the link may make us lose it."""
 
-    async def respond(client, transport):
+    async def respond(client: DriveClient, transport: FakeTransport) -> None:
         await asyncio.sleep(0.02)
         transport.notify(make_encrypted_ack_frame(p.ENCRYPTED_ACK_COMPLETE))
         await asyncio.sleep(0.05)
@@ -234,7 +237,7 @@ async def test_register_keeps_a_root_key_followed_by_other_events():
     assert (await _register(respond)).root_id == 42
 
 
-async def test_register_does_not_log_the_qr_prefix():
+async def test_register_does_not_log_the_qr_prefix() -> None:
     lines: list[str] = []
     transport = FakeTransport()
     async with DriveClient(transport, on_log=lines.append) as client:
@@ -245,7 +248,7 @@ async def test_register_does_not_log_the_qr_prefix():
     assert not any(PREFIX_V2[9:] in line for line in lines)
 
 
-async def test_notification_contents_are_not_logged():
+async def test_notification_contents_are_not_logged() -> None:
     lines: list[str] = []
     transport = FakeTransport()
     challenge, root = os.urandom(8), os.urandom(34)
@@ -258,7 +261,7 @@ async def test_notification_contents_are_not_logged():
     assert root.hex() not in log and root[:4].hex() not in log
 
 
-async def test_write_on_a_dead_link_is_reported_as_disconnect():
+async def test_write_on_a_dead_link_is_reported_as_disconnect() -> None:
     creds = Credentials(device_address="AA:BB:CC:DD:EE:FF", root_id=7, root_key=os.urandom(32))
     transport = FakeTransport()
     async with DriveClient(transport) as client:
@@ -270,7 +273,7 @@ async def test_write_on_a_dead_link_is_reported_as_disconnect():
     assert isinstance(err.value.__cause__, RuntimeError)
 
 
-async def test_first_notification_missing():
+async def test_first_notification_missing() -> None:
     transport = FakeTransport()
     async with DriveClient(transport) as client:
         with pytest.raises(NoAcknowledgement):
@@ -280,7 +283,7 @@ async def test_first_notification_missing():
             await client.wait_for_any_notification(timeout=5.0)
 
 
-async def test_wait_for_disconnect():
+async def test_wait_for_disconnect() -> None:
     transport = FakeTransport()
     async with DriveClient(transport) as client:
         assert not await client.wait_for_disconnect(timeout=0.05)
@@ -288,48 +291,48 @@ async def test_wait_for_disconnect():
         assert await client.wait_for_disconnect(timeout=0.05)
 
 
-async def test_aborted_connect_closes_the_link():
+async def test_aborted_connect_closes_the_link(monkeypatch: pytest.MonkeyPatch) -> None:
     transport = FakeTransport()
 
-    async def _connect():
+    async def _connect() -> None:
         transport._connected = True
         raise asyncio.CancelledError
 
-    transport.connect = _connect
+    monkeypatch.setattr(transport, "connect", _connect)
     with pytest.raises(asyncio.CancelledError):
         async with DriveClient(transport):
             pass
     assert not transport.is_connected
 
 
-async def test_failing_cleanup_does_not_hide_the_cause():
+async def test_failing_cleanup_does_not_hide_the_cause(monkeypatch: pytest.MonkeyPatch) -> None:
     transport = FakeTransport()
 
-    async def _fail():
+    async def _fail() -> None:
         raise RuntimeError("stack hiccup")
 
-    transport.disconnect = _fail
+    monkeypatch.setattr(transport, "disconnect", _fail)
     with pytest.raises(DriveDisconnected):
         async with DriveClient(transport):
             raise DriveDisconnected("testing", outcome_unknown=True)
 
 
-async def test_failed_subscription_closes_the_link():
+async def test_failed_subscription_closes_the_link(monkeypatch: pytest.MonkeyPatch) -> None:
     transport = FakeTransport()
 
-    async def _fail(callback):
+    async def _fail(callback: Callable[[bytes], None]) -> None:
         raise RuntimeError("no such characteristic")
 
-    transport.start_notify = _fail
+    monkeypatch.setattr(transport, "start_notify", _fail)
     with pytest.raises(RuntimeError):
         async with DriveClient(transport):
             pass
     assert not transport.is_connected
 
 
-async def test_open_channel_sends_expected_frame(monkeypatch):
+async def test_open_channel_sends_expected_frame(monkeypatch: pytest.MonkeyPatch) -> None:
     fixed_now = 1700000000
-    monkeypatch.setattr(p.time, "time", lambda: fixed_now)
+    monkeypatch.setattr(time, "time", lambda: fixed_now)
 
     root_key = os.urandom(32)
     creds = Credentials(device_address="AA:BB:CC:DD:EE:FF", root_id=7, root_key=root_key)
@@ -346,7 +349,7 @@ async def test_open_channel_sends_expected_frame(monkeypatch):
         assert b"".join(transport.written) == expected
 
 
-async def test_open_channel_rejects_invalid_channel():
+async def test_open_channel_rejects_invalid_channel() -> None:
     transport = FakeTransport()
     creds = Credentials(device_address="AA:BB:CC:DD:EE:FF", root_id=7, root_key=os.urandom(32))
     async with DriveClient(transport) as client:
@@ -355,16 +358,16 @@ async def test_open_channel_rejects_invalid_channel():
             await client.open_channel(creds, channel=9)
 
 
-async def test_read_properties_full_and_selected():
+async def test_read_properties_full_and_selected() -> None:
     creds = Credentials(device_address="AA:BB:CC:DD:EE:FF", root_id=7, root_key=os.urandom(32))
     transport = FakeTransport()
 
     async with DriveClient(transport) as client:
         await _enable(client, transport)
 
-        async def responder_full():
+        async def responder_full() -> None:
             await asyncio.sleep(0.02)
-            chal = client._last_signed.challenge
+            chal = _challenge(client)
             payload1 = (
                 bytes([2])
                 + bytes([1])
@@ -380,9 +383,9 @@ async def test_read_properties_full_and_selected():
         result = await client.read_properties(creds, timeout=2.0)
         assert result == {1: 0, 16: 1, 22: 5}
 
-        async def responder_selected():
+        async def responder_selected() -> None:
             await asyncio.sleep(0.02)
-            chal = client._last_signed.challenge
+            chal = _challenge(client)
             payload = (
                 bytes([2])
                 + bytes([1])
@@ -397,32 +400,32 @@ async def test_read_properties_full_and_selected():
         assert result2 == {1: 3, 16: 0}
 
 
-async def test_write_properties_accepted():
+async def test_write_properties_accepted() -> None:
     creds = Credentials(device_address="AA:BB:CC:DD:EE:FF", root_id=7, root_key=os.urandom(32))
     transport = FakeTransport()
 
     async with DriveClient(transport) as client:
         await _enable(client, transport)
 
-        async def responder():
+        async def responder() -> None:
             await asyncio.sleep(0.02)
-            chal = client._last_signed.challenge
+            chal = _challenge(client)
             transport.notify(make_signed_notification_frame(chal, p.NOTIF_PROPERTY_ACCEPTED, b""))
 
         asyncio.create_task(responder())
         await client.write_properties(creds, {16: 1}, timeout=2.0)  # must not raise
 
 
-async def test_write_properties_rejected():
+async def test_write_properties_rejected() -> None:
     creds = Credentials(device_address="AA:BB:CC:DD:EE:FF", root_id=7, root_key=os.urandom(32))
     transport = FakeTransport()
 
     async with DriveClient(transport) as client:
         await _enable(client, transport)
 
-        async def responder():
+        async def responder() -> None:
             await asyncio.sleep(0.02)
-            chal = client._last_signed.challenge
+            chal = _challenge(client)
             transport.notify(make_signed_notification_frame(chal, p.NOTIF_PROPERTIES_INVALID, b""))
 
         asyncio.create_task(responder())
@@ -430,16 +433,16 @@ async def test_write_properties_rejected():
             await client.write_properties(creds, {16: 99}, timeout=2.0)
 
 
-async def test_read_log():
+async def test_read_log() -> None:
     creds = Credentials(device_address="AA:BB:CC:DD:EE:FF", root_id=7, root_key=os.urandom(32))
     transport = FakeTransport()
 
     async with DriveClient(transport) as client:
         await _enable(client, transport)
 
-        async def responder():
+        async def responder() -> None:
             await asyncio.sleep(0.02)
-            chal = client._last_signed.challenge
+            chal = _challenge(client)
             # RELAIS entry (tag 2): causing_admin_id=1, user_id=0, otk_id=0, toggled_channel=1
             relais_data = (1).to_bytes(2, "little") + bytes([0]) + (0).to_bytes(2, "little") + bytes([1])
             ts = 12345
@@ -459,16 +462,16 @@ async def test_read_log():
         assert entries[1][0] == 6
 
 
-async def test_read_service_data():
+async def test_read_service_data() -> None:
     creds = Credentials(device_address="AA:BB:CC:DD:EE:FF", root_id=7, root_key=os.urandom(32))
     transport = FakeTransport()
 
     async with DriveClient(transport) as client:
         await _enable(client, transport)
 
-        async def responder():
+        async def responder() -> None:
             await asyncio.sleep(0.02)
-            chal = client._last_signed.challenge
+            chal = _challenge(client)
             payload1 = bytes([2]) + struct.pack("<I", 1234) + bytes([1]) + struct.pack("<I", 99) + bytes([0])
             transport.notify(make_signed_notification_frame(chal, p.NOTIF_SERVICE_DATA, payload1))
             payload2 = bytes([1]) + struct.pack("<I", 5555) + bytes([7])

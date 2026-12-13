@@ -22,6 +22,22 @@ Never post the QR code text of your drive, the pairing key or unredacted debug l
 The diagnostics download of the integration redacts these values and is the safe way
 to share details.
 
+## Known limitations
+
+These follow from how the drive works and are not treated as vulnerabilities:
+
+- **The drive's Bluetooth advertisement is not authenticated.** Position, movement and status come
+  from it, so anyone in Bluetooth range can fake them for a while (until the real drive is heard again).
+  Effects: wrong sensor values, an open-door alarm that stays quiet or goes off by mistake, or a command
+  that the state model rejects or ignores. Commands themselves are authenticated with the pairing key; a
+  faked advertisement can't make the integration send anything the user did not ask for. Don't rely on
+  the open-door alarm as a security system.
+- **Stop is an impulse.** The drive has no separate stop channel, and on a resting door the impulse starts
+  a run. The integration sends it only while the door is seen moving and not about to arrive; a faked or
+  lost advertisement can defeat that check (see above).
+- **Blueprint buttons.** Telegram buttons only count from the configured chat. Buttons in the companion
+  app come in as events from the apps registered with your Home Assistant; every such app can press them.
+
 ## Verifying a release
 
 Every release zip carries a signed build provenance attestation. Check it with the
