@@ -41,6 +41,26 @@ After pairing (QR code of the drive, directly in the setup dialog):
 Notifications come from a blueprint: [`tor_offen.yaml`](blueprints/automation/garage_door_ble/tor_offen.yaml)
 (HA companion app and/or Telegram, with "acknowledge" and, if paired, "close" buttons and feedback).
 
+## Card and dashboard
+
+The integration brings its own card and loads it itself, no resource to add:
+
+```yaml
+type: custom:garage-door-ble-card   # up to 5 doors; without `devices` the first 5
+devices: [<device id>, <device id>]  # optional, in this order
+```
+
+Per door: state, position, light, open-door level and an *Acknowledge* button during a warning or alarm. A door
+that is not paired yet shows a link to pairing. The card does not move doors.
+
+A whole dashboard, built from the integration's devices (cards, alarm settings, operating data):
+*Settings → Dashboards → Add dashboard → New dashboard from scratch*, then in its raw configuration editor:
+
+```yaml
+strategy:
+  type: custom:garage-door-ble
+```
+
 ## Requirements
 
 - Home Assistant 2026.10 or newer
@@ -69,11 +89,13 @@ Python ≥ 3.14.2:
 uv sync
 uv run ruff check . && uv run ruff format --check .
 uv run sh scripts/mypy.sh
+npm ci && npm run typecheck && npm test   # the card
 uv run pytest
 ```
 
 - `custom_components/garage_door_ble/`: the integration, with `drive_lib/` (protocol, crypto, BLE client, no HA)
 - `cli/garage_door_ble_cli/`: CLI on the same library, via a local adapter or an ESPHome proxy (`--proxy`)
+- `custom_components/garage_door_ble/frontend/`: the card, plain JavaScript checked by `tsc --strict`
 - `tests/`: tests, mostly against a simulated drive
 
 ## Credits

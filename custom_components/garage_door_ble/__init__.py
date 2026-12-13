@@ -8,8 +8,11 @@ from datetime import datetime
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.typing import ConfigType
 
+from .card import async_register_card
 from .cleanup import async_remove_leftovers
 from .const import (
     ACTIVE_SCAN_DELAY,
@@ -18,6 +21,7 @@ from .const import (
     CONF_ROOT_KEY,
     CONF_SCAN_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
 )
 from .controller import DriveController
 from .coordinator import DriveCoordinator
@@ -49,6 +53,13 @@ class DriveData:
 
 
 type DriveConfigEntry = ConfigEntry[DriveData]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    await async_register_card(hass)
+    return True
 
 
 def credentials_from_entry(entry: ConfigEntry) -> Credentials | None:

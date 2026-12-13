@@ -38,6 +38,26 @@ Nach dem Koppeln (QR-Code des Antriebs, direkt im Einrichtungsdialog):
 Benachrichtigungen kommen aus einem Blueprint: [`tor_offen.yaml`](blueprints/automation/garage_door_ble/tor_offen.yaml)
 (HA-App und/oder Telegram, mit den Knöpfen „Quittieren“ und, wenn gekoppelt, „Schließen“ mit Rückmeldung).
 
+## Karte und Dashboard
+
+Die Integration bringt eine eigene Karte mit und lädt sie selbst, eine Ressource muss man nicht anlegen:
+
+```yaml
+type: custom:garage-door-ble-card   # bis zu 5 Tore; ohne `devices` die ersten 5
+devices: [<Geräte-ID>, <Geräte-ID>]  # optional, in dieser Reihenfolge
+```
+
+Je Tor: Zustand, Position, Licht, Offen-Stufe und bei Warnung oder Alarm ein Knopf *Quittieren*. Ein noch nicht
+gekoppeltes Tor zeigt einen Link zum Koppeln. Die Karte fährt keine Tore.
+
+Ein ganzes Dashboard aus den Geräten der Integration (Karten, Alarm-Einstellungen, Betriebsdaten):
+*Einstellungen → Dashboards → Dashboard hinzufügen → Neues Dashboard von Grund auf*, dann im Rohkonfigurationseditor:
+
+```yaml
+strategy:
+  type: custom:garage-door-ble
+```
+
 ## Voraussetzungen
 
 - Home Assistant 2026.10 oder neuer
