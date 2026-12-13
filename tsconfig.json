@@ -14,5 +14,11 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["node"]
   },
-  "include": ["custom_components/garage_door_ble/frontend/*.js", "tests/frontend/*.js"]
+  "include": [
+    "custom_components/garage_door_ble/frontend/*.js",
+    "tests/frontend/*.js",
+    "tests/e2e/*.js",
+    "tests/e2e/*.d.ts",
+    "playwright.config.js"
+  ]
 }

@@ -43,16 +43,29 @@ Benachrichtigungen kommen aus einem Blueprint: [`tor_offen.yaml`](blueprints/aut
 Die Integration bringt eine eigene Karte mit und lädt sie selbst, eine Ressource muss man nicht anlegen:
 
 ```yaml
-type: custom:garage-door-ble-card   # bis zu 5 Tore; ohne `devices` die ersten 5
+type: custom:garage-door-ble-card   # bis zu 6 Tore; ohne `devices` die ersten 6
 devices: [<Geräte-ID>, <Geräte-ID>]  # optional, in dieser Reihenfolge
+# alles optional, auch im Karten-Editor:
+title: Garage
+wall: brick                  # brick (Klinker), plaster (Putz), wood (Holz)
+wall_color: "#8c4a3c"        # Farben als "#rrggbb" oder [r, g, b]
+top_color: "#c9c9c4"         # Leiste über den Toren
+floor_color: "#4a4f55"
+door_color: "#3a4048"
+door_style: sectional        # sectional, ribbed (Sicke), cassette (Kassetten)
+door_1: { content: car, color: "#c0392b" }  # none, car, retro, suv, van, bikes
 ```
 
-Je Tor: Zustand, Position, Licht, Offen-Stufe und bei Warnung oder Alarm ein Knopf *Quittieren*. Die Karte fährt
-keine Tore; ein noch nicht gekoppeltes Tor zeigt nur seine Sensoren. Die Tore lassen sich im Karten-Editor
-wählen; die Texte folgen der Sprache im Benutzerprofil. Direkt nach der Installation die Seite einmal neu laden
-(Companion-App: in deren Einstellungen den Frontend-Cache zurücksetzen).
+Die Karte zeichnet die Tore in eine Wand: Das Torblatt folgt der Position, über dem Tor leuchtet eine Rundumleuchte
+während der Fahrt (gelb), bei Warnung (orange) und Alarm (rot), in der Garage geht das Licht an, und nachts (nach
+Sonnenuntergang, `sun.sun`) wird die Wand dunkel. Unter jedem Tor: Zustand, *Auf*, *Lüften* und *Zu* (jeweils nur,
+wenn es etwas bewirkt), während der Fahrt ein großes *Stopp*, und bei Warnung oder Alarm *Quittieren*. Der Kopf fährt
+alle betroffenen Tore auf einmal. Ein noch nicht gekoppeltes Tor zeigt nur seine Sensoren. Auf schmalen Karten
+(Handy) bis zu 3 Tore nebeneinander, sonst bis zu 6. Die Texte folgen der Sprache im Benutzerprofil. Direkt nach der
+Installation die Seite einmal neu laden (Companion-App: in deren Einstellungen den Frontend-Cache zurücksetzen).
 
-Ein ganzes Dashboard aus den Geräten der Integration (Karten, Alarm-Einstellungen, Betriebsdaten):
+Ein ganzes Dashboard aus den Geräten der Integration: ein Tab mit der Karte (bzw. den Karten) und einem Logbuch der
+Tor-Ereignisse, ein Tab mit Alarm-Einstellungen und Betriebsdaten je Tor.
 *Einstellungen → Dashboards → Dashboard hinzufügen → Neues Dashboard von Grund auf*, dann im Rohkonfigurationseditor:
 
 ```yaml
