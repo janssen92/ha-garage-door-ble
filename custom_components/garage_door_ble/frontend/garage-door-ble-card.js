@@ -18,6 +18,7 @@ import {
   facade,
   rowWidth,
 } from "./garage-door-art.js";
+import { TEXTS } from "./garage-door-texts.js";
 
 export const PLATFORM = "garage_door_ble";
 export const CARD_TYPE = "garage-door-ble-card";
@@ -212,135 +213,6 @@ export function doorView(door, states) {
     moreInfo: door.entities.cover ?? door.entities.position ?? null,
   };
 }
-
-const TEXTS = {
-  en: {
-    title: "Garage",
-    doorsTab: "Doors",
-    settingsTab: "Settings",
-    noDoors: "No garage doors of the integration Garage Door BLE found.",
-    acknowledge: "Acknowledge",
-    acknowledgeAll: "Acknowledge all",
-    stop: "Stop",
-    light: "Light",
-    open: "Open",
-    ventilate: "Air",
-    close: "Close",
-    openAll: "Open all",
-    ventilateAll: "Air all",
-    closeAll: "Close all",
-    settings: "Open-door alarm",
-    operating: "Operating data",
-    log: "Events",
-    big: { closed: "Closed", open: "Open", ventilating: "Airing", unknown: "–" },
-    opening: "opening …",
-    closing: "closing …",
-    moving: "moving …",
-    stopped: "stopped",
-    acknowledged: "acknowledged",
-    notPaired: "not paired",
-    level: { closed: "OK", ventilating: "Airing", open: "Open", warning: "Warning", alarm: "Alarm" },
-    /** @param {number} minutes */
-    since: (minutes) => `for ${minutes} min`,
-    /** @param {number} n */
-    nAlarm: (n) => `${n} alarm${n > 1 ? "s" : ""}`,
-    /** @param {number} n */
-    nWarning: (n) => `${n} warning${n > 1 ? "s" : ""}`,
-    /** @param {number} n */
-    nMoving: (n) => `${n} moving`,
-    /** @param {number} n */
-    nOpen: (n) => `${n} open`,
-    allClosed: "All closed",
-    form: {
-      title: "Title",
-      devices: "Doors (up to 6)",
-      look: "Look",
-      wall: "Wall",
-      wall_color: "Wall colour",
-      top_color: "Top strip",
-      floor_color: "Floor",
-      door_color: "Door colour",
-      door_style: "Door type",
-      door: "Door",
-      content: "In the garage",
-      color: "Colour",
-    },
-    wall: { brick: "Brick", plaster: "Plaster", wood: "Wood" },
-    doorStyle: { sectional: "Sectional (panels)", ribbed: "Sectional (ribbed)", cassette: "Cassettes" },
-    content: {
-      none: "empty",
-      car: "Small car",
-      retro: "Retro small car",
-      suv: "SUV / estate",
-      van: "Van",
-      bikes: "Bicycles",
-      junk: "Junk",
-    },
-  },
-  de: {
-    title: "Garage",
-    doorsTab: "Tore",
-    settingsTab: "Einstellungen",
-    noDoors: "Keine Tore der Integration Garage Door BLE gefunden.",
-    acknowledge: "Quittieren",
-    acknowledgeAll: "Alle quittieren",
-    stop: "Stopp",
-    light: "Licht",
-    open: "Auf",
-    ventilate: "Lüften",
-    close: "Zu",
-    openAll: "Alle öffnen",
-    ventilateAll: "Alle lüften",
-    closeAll: "Alle schließen",
-    settings: "Tor-offen-Alarm",
-    operating: "Betriebsdaten",
-    log: "Ereignisse",
-    big: { closed: "Zu", open: "Offen", ventilating: "Lüften", unknown: "–" },
-    opening: "öffnet …",
-    closing: "schließt …",
-    moving: "fährt …",
-    stopped: "angehalten",
-    acknowledged: "quittiert",
-    notPaired: "nicht gekoppelt",
-    level: { closed: "OK", ventilating: "Lüften", open: "Offen", warning: "Warnung", alarm: "Alarm" },
-    /** @param {number} minutes */
-    since: (minutes) => `seit ${minutes} min`,
-    /** @param {number} n */
-    nAlarm: (n) => `${n} Alarm`,
-    /** @param {number} n */
-    nWarning: (n) => `${n} Warnung${n > 1 ? "en" : ""}`,
-    /** @param {number} n */
-    nMoving: (n) => `${n} ${n > 1 ? "fahren" : "fährt"}`,
-    /** @param {number} n */
-    nOpen: (n) => `${n} offen`,
-    allClosed: "Alle zu",
-    form: {
-      title: "Titel",
-      devices: "Tore (bis zu 6)",
-      look: "Aussehen",
-      wall: "Wand",
-      wall_color: "Wandfarbe",
-      top_color: "Leiste oben",
-      floor_color: "Boden",
-      door_color: "Torfarbe",
-      door_style: "Torart",
-      door: "Tor",
-      content: "In der Garage",
-      color: "Farbe",
-    },
-    wall: { brick: "Klinker", plaster: "Putz", wood: "Holz" },
-    doorStyle: { sectional: "Sektionaltor (Paneele)", ribbed: "Sektionaltor (Sicke)", cassette: "Kassetten" },
-    content: {
-      none: "leer",
-      car: "Kleinwagen",
-      retro: "Retro-Kleinwagen",
-      suv: "SUV/Kombi",
-      van: "Transporter",
-      bikes: "Fahrräder",
-      junk: "Gerümpel",
-    },
-  },
-};
 
 /** @typedef {typeof TEXTS.en} Texts */
 

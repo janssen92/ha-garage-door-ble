@@ -41,7 +41,7 @@ export const WALL_COLORS = { brick: "#8c4a3c", plaster: "#d8d2c4", wood: "#7a5a3
  * @returns {[number, number, number]}
  */
 function rgb(hex) {
-  const c = parseInt(hex.slice(1), 16);
+  const c = Number.parseInt(hex.slice(1), 16);
   return [c >> 16, (c >> 8) & 255, c & 255];
 }
 

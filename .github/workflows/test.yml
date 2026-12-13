@@ -47,7 +47,8 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        # the Playwright of package-lock.json, no download of another version
+        run: ./node_modules/.bin/playwright install --with-deps chromium
 
       - name: Playwright
         run: npm run e2e

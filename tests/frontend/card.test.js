@@ -106,6 +106,16 @@ function view(changes = {}) {
   };
 }
 
+/**
+ * The doors of the fixture, in order.
+ * @returns {[Door, Door, Door]}
+ */
+function fixtureDoors() {
+  const [a, b, c] = findDoors(ENTITIES, DEVICES);
+  if (!a || !b || !c) throw new Error("the fixture has three doors");
+  return [a, b, c];
+}
+
 describe("findDoors", () => {
   const doors = findDoors(ENTITIES, DEVICES);
 
@@ -158,8 +168,7 @@ describe("selectDoors", () => {
 });
 
 describe("doorView", () => {
-  const [door1, door2] = findDoors(ENTITIES, DEVICES);
-  assert.ok(door1 && door2);
+  const [door1, door2] = fixtureDoors();
 
   /** @type {[string, Record<string, EntityState>, number | null, "up" | "down" | null, boolean][]} */
   const cases = [
@@ -591,8 +600,7 @@ describe("structureKey", () => {
 });
 
 describe("dashboardConfig", () => {
-  const [first] = findDoors(ENTITIES, DEVICES);
-  assert.ok(first);
+  const [first] = fixtureDoors();
 
   it("puts six doors per card with a logbook, and settings per door in a second tab", () => {
     /** @type {Door[]} */
