@@ -4,7 +4,6 @@ import { describe, it } from "node:test";
 
 import {
   CARD_TYPE,
-  INTEGRATION_PAGE,
   checkConfig,
   configForm,
   dashboardConfig,
@@ -172,12 +171,10 @@ describe("doorView", () => {
     assert.equal(doorView(door1, { "light.tor_1_licht": s("unknown") }).light, null);
   });
 
-  it("tells a sensors-only door apart and opens the position on click", () => {
+  it("opens the position on click for a sensors-only door", () => {
     const view = doorView(door2, { "sensor.tor_2_position": s("0"), "sensor.tor_2_stufe": s("closed") });
-    assert.equal(view.paired, false);
     assert.equal(view.moreInfo, "sensor.tor_2_position");
     assert.equal(view.level, "closed");
-    assert.equal(doorView(door1, {}).paired, true);
     assert.equal(doorView(door1, {}).moreInfo, "cover.tor_1");
   });
 });
@@ -185,7 +182,7 @@ describe("doorView", () => {
 describe("renderCard", () => {
   const en = texts("en");
 
-  it("escapes names and shows level, light, acknowledge and the pairing hint", () => {
+  it("escapes names and shows level, light and acknowledge", () => {
     const html = renderCard(
       [
         {
@@ -195,7 +192,6 @@ describe("renderCard", () => {
           light: "on",
           level: "alarm",
           acknowledge: "button.ack",
-          paired: false,
           moreInfo: "sensor.p",
         },
       ],
@@ -207,7 +203,7 @@ describe("renderCard", () => {
     assert.match(html, />Alarm</);
     assert.match(html, /mdi:lightbulb-on/);
     assert.match(html, /data-acknowledge="button.ack"/);
-    assert.ok(html.includes(`href="${INTEGRATION_PAGE}"`));
+    assert.doesNotMatch(html, /href=/);
   });
 
   it("leaves out what is not there", () => {
@@ -220,14 +216,13 @@ describe("renderCard", () => {
           light: null,
           level: null,
           acknowledge: null,
-          paired: true,
           moreInfo: null,
         },
       ],
       texts("de-DE"),
     );
     assert.match(html, />Unbekannt</);
-    assert.doesNotMatch(html, /class="(level|light|ack|pair)"/);
+    assert.doesNotMatch(html, /class="(level|light|ack)"/);
     assert.match(html, /disabled/);
   });
 

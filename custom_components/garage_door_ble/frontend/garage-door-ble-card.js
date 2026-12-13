@@ -70,7 +70,6 @@ const LEVELS = ["closed", "ventilating", "open", "warning", "alarm"];
  *   light: "on" | "off" | null,
  *   level: Level | null,
  *   acknowledge: string | null,
- *   paired: boolean,
  *   moreInfo: string | null,
  * }} DoorView
  */
@@ -175,7 +174,6 @@ export function doorView(door, states) {
     light: lightState === "on" || lightState === "off" ? lightState : null,
     level,
     acknowledge: canAcknowledge ? acknowledge : null,
-    paired: door.entities.cover !== undefined,
     moreInfo: door.entities.cover ?? door.entities.position ?? null,
   };
 }
@@ -185,7 +183,6 @@ const TEXTS = {
     title: "Garage doors",
     noDoors: "No garage doors of the integration Garage Door BLE found.",
     acknowledge: "Acknowledge",
-    sensorsOnly: "Sensors only – pair",
     light: "Light",
     settings: "Open-door alarm",
     operating: "Operating data",
@@ -204,7 +201,6 @@ const TEXTS = {
     title: "Garagentore",
     noDoors: "Keine Tore der Integration Garage Door BLE gefunden.",
     acknowledge: "Quittieren",
-    sensorsOnly: "Nur Sensoren – koppeln",
     light: "Licht",
     settings: "Tor-offen-Alarm",
     operating: "Betriebsdaten",
@@ -251,8 +247,6 @@ const LEVEL_COLORS = {
   alarm: "var(--error-color, #db4437)",
 };
 
-export const INTEGRATION_PAGE = `/config/integrations/integration/${PLATFORM}`;
-
 /**
  * @param {string} text
  * @returns {string}
@@ -285,7 +279,6 @@ function renderDoor(view, t) {
   if (view.acknowledge) {
     parts.push(`<button class="ack" data-acknowledge="${escapeHtml(view.acknowledge)}">${t.acknowledge}</button>`);
   }
-  if (!view.paired) parts.push(`<a class="pair" href="${INTEGRATION_PAGE}">${t.sensorsOnly}</a>`);
   parts.push(`</div>`);
   return parts.join("");
 }
@@ -304,7 +297,6 @@ const STYLE = `
   .light ha-icon { --mdc-icon-size: 20px; color: var(--secondary-text-color); }
   .ack { border: 1px solid var(--primary-color); color: var(--primary-color); background: none;
     border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; }
-  .pair { font-size: 0.8em; color: var(--primary-color); }
   .empty { color: var(--secondary-text-color); }
 `;
 
