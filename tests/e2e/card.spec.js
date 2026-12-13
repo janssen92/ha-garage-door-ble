@@ -312,3 +312,15 @@ test.describe("pairing", () => {
     expect((await page.evaluate(() => window.api)).length).toBe(2);
   });
 });
+
+test("the card offers a preview in the card picker, and the dashboard an editor", async ({ page }) => {
+  await mount(page, 1);
+  const registered = await page.evaluate(async () => {
+    const card = /** @type {{ customCards: Record<string, unknown>[] }} */ (/** @type {unknown} */ (window)).customCards[0];
+    const strategy = /** @type {{ getConfigElement: () => HTMLElement } | undefined} */ (
+      /** @type {unknown} */ (customElements.get("ll-strategy-dashboard-garage-door-ble"))
+    );
+    return { preview: card?.["preview"], editor: strategy?.getConfigElement().localName };
+  });
+  expect(registered).toEqual({ preview: true, editor: "garage-door-ble-strategy-editor" });
+});

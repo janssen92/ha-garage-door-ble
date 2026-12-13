@@ -25,6 +25,7 @@ export const PLATFORM = "garage_door_ble";
 export const CARD_TYPE = "garage-door-ble-card";
 export const STRATEGY_TYPE = "garage-door-ble";
 export const MAX_DOORS = 6;
+const STRATEGY_EDITOR = "garage-door-ble-strategy-editor";
 /** Below this width (px) the card puts at most 3 doors in a row and stacks its head. */
 export const NARROW = 520;
 
@@ -516,10 +517,10 @@ const STYLE = `
   .wrap { container-type: inline-size; }
   .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px; flex-wrap: wrap; }
   .head h2 { margin: 0; font-size: 20px; font-weight: 500; }
-  .sum { margin-right: auto; padding: 5px 12px; border-radius: 999px; font-weight: 600; font-size: 13px;
-    background: rgba(76, 195, 138, .18); color: var(--primary-text-color); }
-  .sum.warning { background: color-mix(in srgb, var(--gd-warn) 30%, transparent); }
-  .sum.alarm { background: color-mix(in srgb, var(--gd-alarm) 35%, transparent); }
+  .sum { margin-right: auto; font-size: 14px; color: var(--secondary-text-color); }
+  .sum.warning, .sum.alarm { font-weight: 600; }
+  .sum.warning { color: var(--gd-warn); }
+  .sum.alarm { color: var(--gd-alarm); }
   button { font: inherit; color: var(--primary-text-color); background: var(--gd-button); border: 0;
     border-radius: 10px; padding: 7px 12px; cursor: pointer; }
   button:hover:not(:disabled) { filter: brightness(1.15); }
@@ -699,10 +700,12 @@ export function shortName(name, doorName) {
 
 /**
  * The card's visual editor: Home Assistant builds it from this form. The easter egg is not offered.
+ * Every entry has a name: Home Assistant's fallback label splits it and fails without one.
  * @param {Texts} t
+ * @param {{ devices?: boolean }} [options] without the door picker for the dashboard, which takes all doors
  * @returns {{ schema: Record<string, unknown>[], computeLabel: (field: { name: string }) => string | undefined }}
  */
-export function configForm(t) {
+export function configForm(t, { devices = true } = {}) {
   /** @param {string} name @param {readonly string[]} values @param {Record<string, string>} labels */
   const select = (name, values, labels) => ({
     name,
@@ -716,12 +719,16 @@ export function configForm(t) {
     title: `${t.form.door} ${i + 1}`,
     schema: [select("content", CONTENTS.filter((c) => c !== "junk"), t.content), color("color")],
   }));
+  /** @type {Record<string, string>} */
+  const labels = { ...t.form };
+  for (const door of doors) labels[door.name] = door.title;
   return {
     schema: [
       { name: "title", selector: { text: {} } },
-      { name: "devices", selector: { device: { multiple: true, filter: { integration: PLATFORM } } } },
+      ...(devices ? [{ name: "devices", selector: { device: { multiple: true, filter: { integration: PLATFORM } } } }] : []),
       {
         type: "expandable",
+        name: "look",
         flatten: true,
         title: t.form.look,
         schema: [
@@ -735,7 +742,7 @@ export function configForm(t) {
       },
       ...doors,
     ],
-    computeLabel: (field) => /** @type {Record<string, string>} */ (t.form)[field.name],
+    computeLabel: (field) => labels[field.name],
   };
 }
 
@@ -745,9 +752,10 @@ export function configForm(t) {
  * @param {Door[]} doors
  * @param {Texts} t
  * @param {Record<string, EntityState>} [states] for row names without the door's name
+ * @param {Record<string, unknown>} [options] for the cards: title and look, see cardOptions
  * @returns {{ title: string, views: Record<string, unknown>[] }}
  */
-export function dashboardConfig(doors, t, states = {}) {
+export function dashboardConfig(doors, t, states = {}, options = {}) {
   /** @type {Record<string, unknown>[]} */
   const main = [];
   /** @type {Record<string, unknown>[]} */
@@ -755,7 +763,7 @@ export function dashboardConfig(doors, t, states = {}) {
   if (!doors.length) main.push({ type: "markdown", content: t.noDoors });
   for (let start = 0; start < doors.length; start += MAX_DOORS) {
     const devices = doors.slice(start, start + MAX_DOORS).map((door) => door.deviceId);
-    main.push({ type: `custom:${CARD_TYPE}`, devices });
+    main.push({ type: `custom:${CARD_TYPE}`, ...options, devices });
   }
   const logged = doors.flatMap((door) => LOGGED.flatMap((role) => door.entities[role] ?? []));
   if (logged.length) {
@@ -785,6 +793,18 @@ export function dashboardConfig(doors, t, states = {}) {
       { title: t.settingsTab, path: "settings", icon: "mdi:cog", cards: settings },
     ],
   };
+}
+
+/**
+ * The dashboard's own options for its cards: everything but the strategy's type and the doors, which are all of
+ * them. The cards check the options themselves and show what is wrong.
+ * @param {unknown} config the strategy's configuration
+ * @returns {Record<string, unknown>}
+ */
+export function cardOptions(config) {
+  if (typeof config !== "object" || config === null) return {};
+  const { type: _type, devices: _devices, ...options } = /** @type {Record<string, unknown>} */ (config);
+  return options;
 }
 
 // The custom elements: thin glue, checked in a browser by the Playwright tests (tests/e2e).
@@ -983,17 +1003,63 @@ function defineElements() {
 
   class GarageDoorBleStrategy extends HTMLElement {
     /**
-     * @param {unknown} _config
+     * @param {unknown} config
      * @param {Hass} hass
      */
-    static async generate(_config, hass) {
-      return dashboardConfig(findDoors(hass.entities, hass.devices), texts(hass.language), hass.states);
+    static async generate(config, hass) {
+      const doors = findDoors(hass.entities, hass.devices);
+      return dashboardConfig(doors, texts(hass.language), hass.states, cardOptions(config));
+    }
+
+    static getConfigElement() {
+      return document.createElement(`${STRATEGY_EDITOR}`);
+    }
+  }
+
+  /** The dashboard's visual editor: the card's form without the door picker. */
+  class GarageDoorBleStrategyEditor extends HTMLElement {
+    constructor() {
+      super();
+      /** @type {Record<string, unknown>} */
+      this._config = {};
+      /** @type {(HTMLElement & Record<string, unknown>) | null} */
+      this._form = null;
+      /** @type {Hass | undefined} */
+      this._hass = undefined;
+    }
+
+    /** @param {Record<string, unknown>} config */
+    setConfig(config) {
+      this._config = config;
+      this._update();
+    }
+
+    /** @param {Hass} hass */
+    set hass(hass) {
+      this._hass = hass;
+      this._update();
+    }
+
+    _update() {
+      if (!this._hass) return;
+      if (!this._form) {
+        this._form = /** @type {HTMLElement & Record<string, unknown>} */ (document.createElement("ha-form"));
+        this._form.addEventListener("value-changed", (event) => {
+          event.stopPropagation();
+          const config = /** @type {CustomEvent<{ value: Record<string, unknown> }>} */ (event).detail.value;
+          this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+        });
+        this.append(this._form);
+      }
+      const form = configForm(texts(this._hass.language), { devices: false });
+      Object.assign(this._form, { hass: this._hass, data: this._config, ...form });
     }
   }
 
   if (!customElements.get(CARD_TYPE)) customElements.define(CARD_TYPE, GarageDoorBleCard);
   const strategy = `ll-strategy-dashboard-${STRATEGY_TYPE}`;
   if (!customElements.get(strategy)) customElements.define(strategy, GarageDoorBleStrategy);
+  if (!customElements.get(STRATEGY_EDITOR)) customElements.define(STRATEGY_EDITOR, GarageDoorBleStrategyEditor);
 
   const cards = /** @type {{ customCards?: Record<string, unknown>[] }} */ (window);
   cards.customCards ??= [];
@@ -1002,6 +1068,7 @@ function defineElements() {
       type: CARD_TYPE,
       name: "Garage Door BLE",
       description: "Up to 6 garage doors drawn on a wall: state, position, light, open-door alarm and controls.",
+      preview: true,
       documentationURL: "https://github.com/janssen92/ha-garage-door-ble",
     });
   }

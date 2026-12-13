@@ -7,6 +7,7 @@ import {
   MAX_DOORS,
   allCall,
   checkConfig,
+  cardOptions,
   configForm,
   dashboardConfig,
   doorClass,
@@ -702,6 +703,19 @@ describe("dashboardConfig", () => {
     });
   });
 
+  it("gives its cards the dashboard's options", () => {
+    const options = cardOptions({ type: "custom:garage-door-ble", devices: ["x"], wall: "wood", door_1: { content: "car" } });
+    assert.deepEqual(options, { wall: "wood", door_1: { content: "car" } });
+    assert.deepEqual(/** @type {unknown[]} */ (dashboardConfig([first], de, {}, options).views[0]?.["cards"])[0], {
+      type: `custom:${CARD_TYPE}`,
+      wall: "wood",
+      door_1: { content: "car" },
+      devices: ["d1"],
+    });
+    assert.deepEqual(cardOptions(undefined), {});
+    assert.deepEqual(cardOptions({ type: "x" }), {});
+  });
+
   it("says so when there are no doors", () => {
     assert.deepEqual(dashboardConfig([], en).views[0]?.["cards"], [{ type: "markdown", content: en.noDoors }]);
   });
@@ -736,6 +750,24 @@ describe("configForm", () => {
     assert.match(text, /"door_6"/);
     assert.doesNotMatch(text, /"door_7"|junk/);
     assert.match(text, /Retro-Kleinwagen/);
+  });
+
+  it("names and labels every entry, also sections, as Home Assistant needs a name for its own label", () => {
+    /** @param {Record<string, unknown>[]} schema @returns {Record<string, unknown>[]} */
+    const all = (schema) => schema.flatMap((entry) => [entry, ...all(/** @type {Record<string, unknown>[]} */ (entry["schema"] ?? []))]);
+    for (const t of [de, en]) {
+      const { schema, computeLabel } = configForm(t);
+      for (const entry of all(schema)) {
+        assert.equal(typeof entry["name"], "string", JSON.stringify(entry).slice(0, 80));
+        assert.ok(computeLabel({ name: /** @type {string} */ (entry["name"]) }), String(entry["name"]));
+      }
+    }
+    assert.equal(form.computeLabel({ name: "door_2" }), "Tor 2");
+  });
+
+  it("leaves out the door picker for the dashboard", () => {
+    const names = configForm(de, { devices: false }).schema.map((entry) => entry["name"]);
+    assert.deepEqual(names.slice(0, 3), ["title", "look", "door_1"]);
   });
 
   it("labels the fields", () => {
