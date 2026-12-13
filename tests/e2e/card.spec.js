@@ -218,6 +218,7 @@ test.describe("pairing", () => {
     const tile = page.locator('.tile[data-i="1"]');
     await expect(page.locator('.tile[data-i="0"] .pairbtn')).toBeHidden();
     await expect(tile.locator(".cmd")).toBeHidden();
+    await expect(tile.locator(".small span").first()).toHaveText("nicht gekoppelt");
     await tile.locator("[data-pair]").click();
 
     const dialog = page.locator("garage-door-ble-pairing");
