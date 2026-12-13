@@ -106,6 +106,8 @@ async def _to_pairing(hass: HomeAssistant, packets: tuple[bytes, ...] = OPEN_WIN
     result = await _discover(hass, packets)
     assert result["type"] is FlowResultType.MENU
     assert result["step_id"] == "choose"
+    # Sensors only comes first: it is the recommended start, pairing follows on the card.
+    assert result["menu_options"] == ["sensors_only", "pair"]
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "pair"})
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "pair"

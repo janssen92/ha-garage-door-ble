@@ -98,10 +98,16 @@ Der Antrieb nimmt per QR-Code nur **eine** Kopplung an. Ist die BlueSecur-App sc
 Bluetooth-Reset machen (der Einrichtungsdialog erklärt ihn, Details in [docs/drive.md](docs/drive.md)).
 Dann den Text des QR-Codes am Antrieb innerhalb des 5-minütigen Kopplungsfensters eingeben.
 
-Ein nur mit Sensoren eingerichteter Antrieb lässt sich später direkt auf der Karte koppeln: *Koppeln* öffnet einen
-Dialog, der den QR-Code mit dem Scanner der Companion-App oder der Kamera des Browsers liest (HTTPS und ein Browser mit
-Barcode-Erkennung) oder den eingefügten Text nimmt. Es ist derselbe Schritt wie *Neu konfigurieren* in den
-Einstellungen der Integration.
+**Empfohlen: zwei Schritte.**
+
+1. Antrieb hinzufügen und **Nur Sensoren** wählen. Position und Bewegung erscheinen nach Sekunden; so ist klar, dass
+   sein Signal bei Home Assistant ankommt, bevor das 5-minütige Kopplungsfenster läuft.
+2. Antrieb in den Kopplungsmodus bringen und auf der Karte bei seinem Tor **Koppeln** drücken (nur Admins). Der Dialog
+   liest den QR-Code mit dem Scanner der Companion-App oder der Kamera des Browsers (HTTPS und ein Browser mit
+   Barcode-Erkennung) oder nimmt den eingefügten Text. Ein Fehlversuch ändert nichts; einfach nochmal.
+
+*Jetzt koppeln* im Einrichtungsdialog und *Neu konfigurieren* in den Einstellungen der Integration machen denselben
+Schritt, nur ohne Scanner.
 
 ## Herkunft und Lizenz
 

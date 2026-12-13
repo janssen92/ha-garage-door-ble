@@ -101,9 +101,15 @@ The drive accepts only **one** pairing by QR code. If the BlueSecur app is alrea
 first (the setup dialog explains it, details in [docs/drive.md](docs/drive.md)). Then enter the text of the QR
 code on the drive within the 5-minute pairing window.
 
-A drive set up with sensors only can be paired later from the card: *Pair* opens a dialog that scans the QR code
-with the companion app's scanner, or with the browser's camera (HTTPS and a browser with barcode detection), or takes
-the pasted text. It runs the same step as *Reconfigure* in the integration's settings.
+**Recommended: two steps.**
+
+1. Add the drive and choose **Sensors only**. Position and movement show up within seconds, so you know its signal
+   reaches Home Assistant before the 5-minute pairing window starts.
+2. Put the drive in pairing mode and press **Pair** on its door in the card (admins only). The dialog scans the QR
+   code with the companion app's scanner, or with the browser's camera (HTTPS and a browser with barcode detection),
+   or takes the pasted text. A failed try changes nothing; try again.
+
+*Pair now* in the setup dialog and *Reconfigure* in the integration's settings run the same step without the scanner.
 
 ## Development
 

@@ -3,7 +3,7 @@
     "flow_title": "{name}",
     "step": {
       "user": {
-        "description": "{count} Antrieb(e) mit BlueSecur gefunden, die noch nicht eingerichtet sind.\n\nAm einfachsten erkennst du dein Tor so: **Tor durch Fahren erkennen** wählen, dann das Tor mit dem Handsender oder Taster öffnen oder schließen. Home Assistant nimmt den Antrieb, der die Bewegung meldet.\n\nDanach wählst du: koppeln, um das Tor zu steuern (braucht den QR-Code vom Typenschild des Antriebs), oder nur den Zustand anzeigen.",
+        "description": "{count} Antrieb(e) mit BlueSecur gefunden, die noch nicht eingerichtet sind.\n\nAm einfachsten erkennst du dein Tor so: **Tor durch Fahren erkennen** wählen, dann das Tor mit dem Handsender oder Taster öffnen oder schließen. Home Assistant nimmt den Antrieb, der die Bewegung meldet.\n\nDanach wählst du: erst nur den Zustand anzeigen und später auf der Garagentor-Karte koppeln (empfohlen), oder gleich koppeln, um das Tor zu steuern (braucht den QR-Code vom Typenschild des Antriebs).",
         "menu_options": {
           "identify": "Tor durch Fahren erkennen",
           "pick": "Aus der Liste wählen (nach Bluetooth-Adresse)"
@@ -26,10 +26,10 @@
         }
       },
       "choose": {
-        "description": "{name} ({address})\n\n- **Koppeln**: das Tor aus Home Assistant steuern, dazu alles Folgende. Braucht den Text des QR-Codes vom Typenschild und den Antrieb im Kopplungsmodus.\n- **Nur Sensoren**: Position, Bewegung, Warnungen und den Alarm „Tor offen“, gelesen aus dem, was der Antrieb funkt. Keine Steuerung; koppeln geht später per Neukonfiguration.",
+        "description": "{name} ({address})\n\n- **Nur Sensoren** (empfohlen für den Anfang): Position, Bewegung, Warnungen und den Alarm „Tor offen“, gelesen aus dem, was der Antrieb funkt. So siehst du, dass sein Signal bei Home Assistant ankommt. Danach mit dem Knopf **Koppeln** auf der Garagentor-Karte koppeln: Sie scannt den QR-Code mit der Companion-App oder der Kamera. Neukonfiguration in den Einstellungen der Integration geht auch.\n- **Jetzt koppeln**: das Tor aus Home Assistant steuern, dazu alles Obige. Braucht den Text des QR-Codes vom Typenschild und den Antrieb im Kopplungsmodus.",
         "menu_options": {
-          "pair": "Koppeln (Tor steuern)",
-          "sensors_only": "Nur Sensoren (später per Neukonfiguration koppeln)"
+          "sensors_only": "Nur Sensoren, später auf der Karte koppeln (empfohlen)",
+          "pair": "Jetzt koppeln (Tor steuern)"
         }
       },
       "pair": {
