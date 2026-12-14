@@ -132,9 +132,10 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         whether the position changed recently. None until anything is known.
 
         A run whose "moving" status packet got lost must not look idle: once the
-        position changed twice since the last status packet, it wins. (Once is
-        not enough - the final position and the final status of a run arrive in
-        either order.)"""
+        position changed twice since the last "resting" status packet, it wins.
+        After one change it is unclear - the final position and the final status
+        of a run arrive in either order - so None (unknown) until the position
+        settles: a command now could stop a running door or start a resting one."""
         if self.info is None:
             return None
         position_recent = (
@@ -143,7 +144,9 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
             and not self._at_run_end(self._position)
         )
         if self.status_fresh and self.info.in_action is not None:
-            return self.info.in_action or (self._changes_since_status >= 2 and position_recent)
+            if self.info.in_action or not (position_recent and self._changes_since_status):
+                return self.info.in_action
+            return True if self._changes_since_status >= 2 else None
         if self._position is None:
             return None
         return position_recent
@@ -173,6 +176,8 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
     def _follow_status(self, moving: bool) -> None:
         """A run starts: scan along. It ended: one more scan for the final position."""
         was_moving, self._status_moving = self._status_moving, moving
+        if moving != was_moving:
+            self.direction = 0  # a new run (e.g. from the remote control) may go the other way
         if moving:
             self._status_moving_time = self._short_packet_time
         if moving and not was_moving:
@@ -230,6 +235,8 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
                 measurable = self._position_time > 0 and SPEED_MIN_INTERVAL <= elapsed < POSITION_SETTLE_TIME
                 self._speed = abs(position - self._position) / elapsed if measurable else None
                 self.direction = 1 if position > self._position else -1
+                if self._position == self.run_end:  # it leaves where that run ended: another run
+                    self.run_end = None
                 self._position_time = now
                 self._changes_since_status += 1
             self._position = position

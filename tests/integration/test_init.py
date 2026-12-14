@@ -134,9 +134,9 @@ async def test_positions_after_an_idle_status_mean_moving(hass: HomeAssistant, e
     await _setup(hass, entry_with_key)
     inject(hass, short_packet(position=100))
     inject(hass, long_packet(position=100))
-    inject(hass, long_packet(position=95))  # one change: may be the last packet of a run
+    inject(hass, long_packet(position=95))  # one change: may be the last packet of a run, or the first
     await hass.async_block_till_done()
-    assert state_of(hass, MOVING).state == "off"
+    assert state_of(hass, MOVING).state == "unknown"  # no command either way
     inject(hass, long_packet(position=90))
     await hass.async_block_till_done()
     assert state_of(hass, MOVING).state == "on"

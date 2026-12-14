@@ -203,8 +203,8 @@
     "unsupported_drive": {
       "message": "Der Antrieb meldet keine Position, daher lässt sich das Tor nicht sicher steuern. Unterstützt werden nur Antriebe der Produktklasse 2 (SupraMatic 4)."
     },
-    "not_acknowledged": {
-      "message": "Der Antrieb hat den Befehl nicht bestätigt, vermutlich wurde er nicht ausgeführt. Bitte noch einmal versuchen."
+    "light_not_acknowledged": {
+      "message": "Der Antrieb hat den Lichtbefehl nicht bestätigt, vermutlich hat das Licht nicht geschaltet. Bitte erst nachsehen, dann erneut versuchen – der Befehl schaltet um."
     },
     "not_started": {
       "message": "Der Befehl wurde gesendet, aber das Tor ist nicht losgefahren."

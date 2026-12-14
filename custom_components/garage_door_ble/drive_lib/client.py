@@ -10,6 +10,7 @@ instance - no BLE or crypto details required.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import secrets
 from collections.abc import AsyncIterator, Callable, Coroutine, Iterator, Sequence
 from contextlib import asynccontextmanager, contextmanager
@@ -68,15 +69,13 @@ async def _finish(cleanup: Coroutine[Any, Any, None]) -> None:
     Cut off halfway, the link would stay up until the drive drops it (~10 s) -
     and the command that cancelled us would meet a drive still busy with it."""
     task = asyncio.ensure_future(cleanup)
-    cancelled = False
-    while not task.done():
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            cancelled = True
-    if cancelled:
-        raise asyncio.CancelledError
-    task.result()
+    try:
+        await asyncio.shield(task)
+    except asyncio.CancelledError:
+        while not task.done():  # further cancellations wait for the cleanup too
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.shield(task)
+        raise
 
 
 class DriveClient:

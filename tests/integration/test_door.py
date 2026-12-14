@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import AsyncIterator, Callable
 from unittest.mock import AsyncMock, patch
 
@@ -489,6 +490,21 @@ async def test_stop_dropped_when_the_door_may_have_arrived_unseen(
     assert drive.channels == []
 
 
+async def test_an_almost_stale_position_is_extrapolated_far(
+    hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
+) -> None:
+    """Scan finding: a position change up to STOP_FRESH_POSITION old still counts.
+    It does, but the door is assumed to have run on at STOP_MIN_SPEED (about three
+    times the real speed): last seen at 40 % nearly 3 s ago, it may be closed."""
+    drive.at(50, moving=True)
+    freezer.tick(1.0)
+    drive.at(40, moving=True)
+    await _settle(hass)
+    freezer.tick(2.9)
+    await _cover(hass, "stop_cover")
+    assert drive.channels == []
+
+
 async def test_a_fast_door_is_extrapolated_with_its_own_speed(
     hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
 ) -> None:
@@ -587,6 +603,31 @@ async def test_ventilation_is_over_at_its_position(hass: HomeAssistant, drive: D
     assert state_of(hass, COVER).state == "open"
 
 
+async def test_a_run_over_while_sending_still_counts(hass: HomeAssistant, drive: Drive) -> None:
+    """Review finding: the first new position may already be the end - the
+    command was taken, not "not started"."""
+    drive.at(95)
+    await _settle(hass)
+    drive.reaction[CHANNEL_OPEN] = drive.advertises(100)
+    await _cover(hass, "open_cover")
+    assert drive.channels == [CHANNEL_OPEN]
+    assert state_of(hass, COVER).state == "open"
+
+
+async def test_the_ventilation_end_is_forgotten_with_the_next_run(hass: HomeAssistant, drive: Drive) -> None:
+    """Review finding: after ventilating, the remote control opens and closes -
+    passing 11 % is no end then."""
+    drive.at(0)
+    await _settle(hass)
+    drive.reaction[CHANNEL_VENTILATION] = drive.advertises(4, 8, VENTILATION_POSITION)
+    await hass.services.async_call("button", "press", {"entity_id": VENTILATION}, blocking=True)
+    for position in (30, 60, 30):  # remote control: up, then down
+        inject(hass, long_packet(position=position))
+    inject(hass, long_packet(position=VENTILATION_POSITION))
+    await _settle(hass)
+    assert state_of(hass, COVER).state == "closing"
+
+
 async def test_a_run_without_status_is_over_at_the_end(hass: HomeAssistant, drive: Drive) -> None:
     drive.at(100)
     await _settle(hass)
@@ -606,6 +647,36 @@ async def test_passing_the_ventilation_position_is_no_end(hass: HomeAssistant, d
     inject(hass, long_packet(position=VENTILATION_POSITION))
     await _settle(hass)
     assert state_of(hass, COVER).state == "closing"
+
+
+async def test_one_position_change_after_a_resting_status_is_unclear(hass: HomeAssistant, drive: Drive) -> None:
+    """The run's "moving" status may be lost: a second "close" would stop a
+    closing door. Nor may a stop go out - the door may stand."""
+    drive.at(50)
+    await _settle(hass)
+    inject(hass, long_packet(position=45))
+    await _settle(hass)
+    for service in ("close_cover", "stop_cover", "open_cover"):
+        with contextlib.suppress(HomeAssistantError):
+            await _cover(hass, service)
+    assert drive.channels == []
+    inject(hass, long_packet(position=40))  # twice: it runs
+    await _settle(hass)
+    assert state_of(hass, COVER).state == "closing"
+
+
+async def test_a_run_from_the_remote_control_has_no_old_direction(hass: HomeAssistant, drive: Drive) -> None:
+    """After a close run, the remote control opens: until the first position
+    the cover must not show "closing"."""
+    drive.at(100)
+    await _settle(hass)
+    drive.reaction[CHANNEL_CLOSE] = drive.runs(90, 50)
+    await _cover(hass, "close_cover")
+    drive.at(0)
+    await _settle(hass)
+    inject(hass, short_packet(position=0, moving=True))
+    await _settle(hass)
+    assert state_of(hass, COVER).state != "closing"
 
 
 async def test_ventilation_from_above_closes(hass: HomeAssistant, drive: Drive) -> None:
@@ -638,25 +709,31 @@ async def test_light_is_a_switch_with_assumed_state(hass: HomeAssistant, drive: 
     assert drive.channels == [CHANNEL_LIGHT, CHANNEL_LIGHT]
 
 
-async def test_unacknowledged_light_is_sent_once_more(hass: HomeAssistant, drive: Drive) -> None:
+async def test_unacknowledged_light_is_reported_not_resent(hass: HomeAssistant, drive: Drive) -> None:
+    """It toggles: sent again, a command carried out after all would be undone."""
     drive.at(0)
     await _settle(hass)
     drive.unacknowledged = 1
-    await _light(hass, "turn_on")
-    assert drive.channels == [CHANNEL_LIGHT, CHANNEL_LIGHT]
-    assert state_of(hass, LIGHT).state == "on"
-
-
-async def test_light_not_acknowledged_twice_is_reported(hass: HomeAssistant, drive: Drive) -> None:
-    """It toggles: not a third time blindly, and the assumed state stays."""
-    drive.at(0)
-    await _settle(hass)
-    drive.unacknowledged = 2
     with pytest.raises(HomeAssistantError) as err:
         await _light(hass, "turn_on")
-    assert err.value.translation_key == "not_acknowledged"
-    assert drive.channels == [CHANNEL_LIGHT, CHANNEL_LIGHT]
+    assert err.value.translation_key == "light_not_acknowledged"
+    assert drive.channels == [CHANNEL_LIGHT]
     assert state_of(hass, LIGHT).state == "off"
+
+
+async def test_two_quick_light_commands_toggle_once(hass: HomeAssistant, drive: Drive) -> None:
+    """Double click, or an automation and a user at once: both "on" must not
+    each send a toggle - the light would be off, shown on."""
+    drive.at(0)
+    await _settle(hass)
+    drive.release = asyncio.Event()
+    first = asyncio.create_task(_light(hass, "turn_on"))
+    second = asyncio.create_task(_light(hass, "turn_on"))
+    await _until(lambda: bool(drive.attempts))
+    drive.release.set()
+    await asyncio.gather(first, second)
+    assert drive.channels == [CHANNEL_LIGHT]
+    assert state_of(hass, LIGHT).state == "on"
 
 
 async def test_light_follows_a_run_and_goes_off_after_the_afterglow(

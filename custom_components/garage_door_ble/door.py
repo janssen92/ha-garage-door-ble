@@ -152,6 +152,7 @@ class Door:
         self._command_direction = 0  # where the last command sends the door: +1 up, -1 down
         self._run_ours = False  # the current run is the one of the last command
         self.light_on = False
+        self._light_lock = asyncio.Lock()  # one toggle at a time: two quick "on" must not cancel out
         self.afterglow = DEFAULT_AFTERGLOW
         self._afterglow_read = False  # read from the drive, or nothing to read
         self._afterglow_task: asyncio.Task[None] | None = None
@@ -172,7 +173,10 @@ class Door:
         a run may not come at all, the status packet does.) Enough to know a
         command was taken - not for a stop, which needs a fresh position."""
         moving = bool(self._coordinator.moving)
-        return self._runs_since(start) or (moving and self._coordinator.status_moving_time >= start)
+        coordinator = self._coordinator
+        # A position change since `start` proves a run even when it is over by now
+        # (a short run, or one whose first new position is already its end).
+        return coordinator.position_time >= start or (moving and coordinator.status_moving_time >= start)
 
     def _run_confirmed(self) -> bool:
         return self._run_seen_since(self._command_start)
@@ -355,22 +359,20 @@ class Door:
 
     async def async_set_light(self, on: bool) -> None:
         """The light channel toggles, so it is only sent when the assumed state
-        differs. While the door runs the drive ignores it (live)."""
-        if on == self.light_on:
-            return
-        if self.state is DoorState.MOVING:
-            raise _error("door_moving")
-        # Unacknowledged, the drive most likely dropped it (seen live): once more.
-        # The channel toggles, so not blindly a third time.
-        for attempt in (1, 2):
-            if await self._controller.async_send_channel(CHANNEL_LIGHT) is Sent.ACKNOWLEDGED:
-                break
-            _LOGGER.debug("%s: light not acknowledged (attempt %s)", self._controller.address, attempt)
-        else:
-            raise _error("not_acknowledged")
-        self._cancel_light_timer()
-        self.light_on = on
-        self._notify()
+        differs - checked once the toggle before it is through. While the door
+        runs the drive ignores it (live)."""
+        async with self._light_lock:
+            if on == self.light_on:
+                return
+            if self.state is DoorState.MOVING:
+                raise _error("door_moving")
+            if await self._controller.async_send_channel(CHANNEL_LIGHT) is not Sent.ACKNOWLEDGED:
+                # It toggles: sent again, a command that was carried out after all
+                # would be undone. The assumed state stays; the user decides.
+                raise _error("light_not_acknowledged")
+            self._cancel_light_timer()
+            self.light_on = on
+            self._notify()
 
     @callback
     def async_restore_light(self, on: bool) -> None:
