@@ -421,3 +421,23 @@ async def test_no_read_while_the_next_run_may_be_going(
         assert read.await_count == 0
         await _later(hass, freezer, OPERATING_DATA_AFTER_RUN + 1)  # ... read after it as usual
         assert read.await_count == 1
+
+
+@pytest.mark.observed("docs/drive.md: Advertisement - an idle status packet in the middle of a run")
+async def test_no_hourly_read_while_the_door_runs(
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    """The hourly read is a connection like the read after a run: during a run
+    the drive stops advertising, and a stop may be dropped."""
+    read = AsyncMock(return_value=({}, []))
+    with patch(READ, read), patch(PROPERTIES, AsyncMock(return_value={})):
+        await _setup(hass, entry_with_key)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        read.reset_mock()
+        await _later(hass, freezer, OPERATING_DATA_INTERVAL - 2)
+        inject(hass, short_packet(position=40, moving=True))
+        inject(hass, long_packet(position=40))
+        inject(hass, long_packet(position=44))
+        await hass.async_block_till_done()
+        await _later(hass, freezer, 3)  # the hourly read is due amid the run
+        assert read.await_count == 0

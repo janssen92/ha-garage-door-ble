@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import deque
 from datetime import datetime
 
 from homeassistant.components.bluetooth import (
@@ -74,6 +75,7 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         self._speed_from: tuple[float, float] | None = None  # (time, position) the speed is measured from
         self._stopped_time = 0.0  # time.monotonic() of the last acknowledged stop
         self._changes_since_status = 0
+        self._changes: deque[tuple[float, float]] = deque(maxlen=16)  # (time, position) of recent changes
         self.direction = 0  # +1 opening, -1 closing, 0 unknown/idle
         self._cancel_recheck: CALLBACK_TYPE | None = None
         self._status_moving = False  # the status packet's in_action flag
@@ -117,6 +119,13 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         """time.monotonic() of the last position change, 0 if none seen yet."""
         return self._position_time
 
+    def runs_on_since(self, start: float, direction: int) -> bool:
+        """Two position changes since `start`, the later one further in `direction`:
+        the door runs on. One change may be where a run ended, and positions come
+        out of order (two proxies) - a late older one goes back."""
+        positions = [position for time_, position in self._changes if time_ >= start]
+        return len(positions) >= 2 and (positions[-1] - positions[0]) * direction > 0
+
     @property
     def status_moving_time(self) -> float:
         """time.monotonic() of the last status packet that reported a run, 0 if none.
@@ -151,7 +160,7 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         )
         now = time.monotonic()
         if self._stopped_time > self._short_packet_time and now - self._stopped_time < STATUS_PACKET_TTL:
-            return self._changes_since_status >= 2
+            return self._changes_since_status >= 2 and position_recent
         if self.status_fresh and self.info.in_action is not None:
             if self.info.in_action or not position_recent:
                 return self.info.in_action
@@ -218,6 +227,7 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
             for deadline in (
                 self._short_packet_time + STATUS_PACKET_TTL if self._short_packet is not None else 0.0,
                 self._position_time + POSITION_SETTLE_TIME if self._position is not None else 0.0,
+                self._stopped_time + STATUS_PACKET_TTL if self._stopped_time else 0.0,
             )
             if deadline > now
         ]
@@ -252,6 +262,7 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
                 if self._position == self.run_end:  # it leaves where that run ended: another run
                     self.run_end = None
                 self._position_time = now
+                self._changes.append((now, position))
                 self._changes_since_status += 1
             self._position = position
 

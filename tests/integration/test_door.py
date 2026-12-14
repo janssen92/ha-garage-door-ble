@@ -945,3 +945,68 @@ async def test_an_unacknowledged_stop_is_not_sent_again_without_news(
     drive.unacknowledged = 1
     await _cover(hass, "stop_cover")
     assert drive.channels == [CHANNEL_IMPULSE]
+
+
+@pytest.mark.assumed("an unacknowledged stop may have been carried out all the same")
+@pytest.mark.parametrize(
+    "after",
+    [
+        (74,),  # only the final position comes
+        (74, 75),  # and an older one late, via a second proxy (docs/drive.md: positions out of order)
+    ],
+)
+async def test_an_unacknowledged_stop_is_not_sent_again_on_the_final_position(
+    hass: HomeAssistant, drive: Drive, monkeypatch: pytest.MonkeyPatch, after: tuple[float, ...]
+) -> None:
+    """The final position of a stopped door is no proof that it runs on: a
+    second impulse would start it again."""
+    monkeypatch.setattr(door_module, "STOP_RETRY_WAIT", 0.3, raising=False)
+    drive.at(80, moving=True)
+    drive.at(75, moving=True)
+    await _settle(hass)
+    drive.unacknowledged = 1
+    stop = asyncio.create_task(_cover(hass, "stop_cover"))
+    await _until(lambda: len(drive.channels) == 1)
+    drive.advertises(*after)()
+    await stop
+    assert drive.channels == [CHANNEL_IMPULSE]
+
+
+@pytest.mark.assumed("positions settle after POSITION_SETTLE_TIME, as without a stop")
+async def test_after_an_acknowledged_stop_a_new_run_ends_when_the_positions_settle(
+    hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
+) -> None:
+    drive.at(40, moving=True)
+    drive.at(44, moving=True)
+    await _settle(hass)
+    freezer.tick(0.5)
+    await _cover(hass, "stop_cover")
+    drive.advertises(46, 48)()
+    await _settle(hass)
+    assert state_of(hass, COVER).state == "opening"
+    freezer.tick(11)
+    async_fire_time_changed(hass)
+    await _settle(hass)
+    assert state_of(hass, COVER).state == "open"
+
+
+@pytest.mark.assumed("the entities follow the coordinator without a new advertisement")
+async def test_the_end_of_the_stop_window_is_shown_without_news(
+    hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
+) -> None:
+    """A position change late in the window after a stop counts once the window is
+    over - the cover must show it then, not only when the position settles."""
+    drive.at(40, moving=True)
+    freezer.tick(5)  # the last status packet came well before the stop
+    drive.advertises(44)()
+    await _settle(hass)
+    freezer.tick(0.5)
+    await _cover(hass, "stop_cover")
+    freezer.tick(29)
+    drive.advertises(45)()
+    await _settle(hass)
+    assert state_of(hass, COVER).state == "open"
+    freezer.tick(1.5)
+    async_fire_time_changed(hass)
+    await _settle(hass)
+    assert state_of(hass, COVER).state == "opening"

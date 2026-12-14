@@ -344,9 +344,12 @@ class Door:
                 self._coordinator.async_stopped()
                 return
             # Not acknowledged: the drive may have dropped it (seen live, the door
-            # ran on) or carried it out. Only a new position tells - then once more.
-            done = self._command_done
-            if await self._async_wait_for(lambda: self._runs_since(done), STOP_RETRY_WAIT):
+            # ran on) or carried it out. Only positions going on tell - then once more.
+            done, direction = self._command_done, self._coordinator.direction
+            if await self._async_wait_for(
+                lambda: bool(self._coordinator.moving) and self._coordinator.runs_on_since(done, direction),
+                STOP_RETRY_WAIT,
+            ):
                 _LOGGER.debug("%s: stop not acknowledged and the door runs on, sending it once more", self._name)
                 again = await self._async_send(Command.STOP, lambda: self._stop_still_wanted(done))
                 if again is not None and again[1]:
