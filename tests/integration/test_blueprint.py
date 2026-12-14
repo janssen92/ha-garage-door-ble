@@ -10,12 +10,14 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import async_mock_service
+from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
 from custom_components.garage_door_ble.blueprint import (
     BUNDLED,
     STORAGE_KEY,
     BlueprintAction,
     blueprint_action,
+    blueprint_status,
     installed_path,
 )
 from custom_components.garage_door_ble.const import DOMAIN
@@ -98,3 +100,51 @@ async def test_no_reload_when_nothing_changed(hass: HomeAssistant, hass_storage:
     await _setup(hass)
     assert reload == []
     assert hass_storage[STORAGE_KEY]["data"] == {"sha256": sha(OURS)}
+
+
+@pytest.mark.parametrize(("current", "status"), [(None, "missing"), (OURS, "current"), (OLD, "modified")])
+def test_blueprint_status(current: bytes | None, status: str) -> None:
+    assert blueprint_status(current, OURS) == status
+
+
+async def test_the_card_asks_for_the_status_and_installs(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, hass_storage: dict[str, Any]
+) -> None:
+    await _setup(hass)
+    path = installed_path(hass)
+    path.unlink()
+    client = await hass_ws_client(hass)
+
+    await client.send_json_auto_id({"type": f"{DOMAIN}/blueprint"})
+    response = await client.receive_json()
+    assert response["result"] == {"status": "missing", "path": f"{DOMAIN}/tor_offen.yaml"}
+    assert not path.exists()
+
+    await client.send_json_auto_id({"type": f"{DOMAIN}/blueprint", "install": True})
+    response = await client.receive_json()
+    assert response["result"]["status"] == "current"
+    assert path.read_bytes() == OURS
+
+
+async def test_a_changed_blueprint_is_not_installed_over_from_the_card(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, hass_storage: dict[str, Any]
+) -> None:
+    await _setup(hass)
+    path = installed_path(hass)
+    path.write_bytes(OLD)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": f"{DOMAIN}/blueprint", "install": True})
+    response = await client.receive_json()
+    assert response["result"]["status"] == "modified"
+    assert path.read_bytes() == OLD
+
+
+async def test_only_admins_see_the_blueprint(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, hass_read_only_access_token: str
+) -> None:
+    await _setup(hass)
+    client = await hass_ws_client(hass, hass_read_only_access_token)
+    await client.send_json_auto_id({"type": f"{DOMAIN}/blueprint", "install": True})
+    response = await client.receive_json()
+    assert response["success"] is False
+    assert response["error"]["code"] == "unauthorized"

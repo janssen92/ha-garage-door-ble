@@ -10,9 +10,13 @@ import hashlib
 import logging
 from enum import Enum
 from pathlib import Path
-from typing import Final
+from typing import Any, Final, Literal
 
-from homeassistant.core import HomeAssistant
+import probatio
+from homeassistant.components.websocket_api import async_register_command
+from homeassistant.components.websocket_api.connection import ActiveConnection
+from homeassistant.components.websocket_api.decorators import async_response, require_admin, websocket_command
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
@@ -43,6 +47,16 @@ def blueprint_action(current: bytes | None, bundled: bytes, written: str | None)
     return BlueprintAction.WRITE if written == sha256(current) else BlueprintAction.KEEP
 
 
+type BlueprintStatus = Literal["current", "missing", "modified"]
+
+
+def blueprint_status(current: bytes | None, bundled: bytes) -> BlueprintStatus:
+    """For the card: is the blueprint there as shipped? "modified" also means another version kept on purpose."""
+    if current is None:
+        return "missing"
+    return "current" if current == bundled else "modified"
+
+
 def installed_path(hass: HomeAssistant) -> Path:
     return Path(hass.config.path("blueprints", "automation", DOMAIN, BUNDLED.name))
 
@@ -59,7 +73,7 @@ def _write(path: Path, data: bytes) -> None:
     path.write_bytes(data)
 
 
-async def async_install_blueprint(hass: HomeAssistant) -> None:
+async def async_install_blueprint(hass: HomeAssistant) -> BlueprintStatus:
     store: Store[dict[str, str]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
     stored = await store.async_load() or {}
     path = installed_path(hass)
@@ -69,14 +83,33 @@ async def async_install_blueprint(hass: HomeAssistant) -> None:
     if action is BlueprintAction.KEEP:
         if current != bundled:
             _LOGGER.debug("Blueprint %s changed by the user, not updated", path)
-        return
+        return blueprint_status(current, bundled)
     if action is BlueprintAction.WRITE:
         await hass.async_add_executor_job(_write, path, bundled)
         _LOGGER.info("Blueprint installed: %s", path)
     await store.async_save({"sha256": sha256(bundled)})
     if action is BlueprintAction.WRITE and current is not None and "automation" in hass.config.components:
         # Automations from the blueprint would keep the old version until the next restart.
-        from homeassistant.components.automation.helpers import async_get_blueprints  # noqa: PLC0415
+        from homeassistant.components.automation.helpers import async_get_blueprints
 
         await async_get_blueprints(hass).async_reset_cache()
         await hass.services.async_call("automation", "reload")
+    return "current"
+
+
+@callback
+def async_register_blueprint_command(hass: HomeAssistant) -> None:
+    async_register_command(hass, ws_blueprint)
+
+
+@require_admin
+@websocket_command({probatio.Required("type"): f"{DOMAIN}/blueprint", probatio.Optional("install"): bool})
+@async_response
+async def ws_blueprint(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
+    """The blueprint's status for the card; with `install` it is (re)installed first, as on setup."""
+    if msg.get("install"):
+        status = await async_install_blueprint(hass)
+    else:
+        bundled = await hass.async_add_executor_job(BUNDLED.read_bytes)
+        status = blueprint_status(await hass.async_add_executor_job(_read, installed_path(hass)), bundled)
+    connection.send_result(msg["id"], {"status": status, "path": f"{DOMAIN}/{BUNDLED.name}"})
