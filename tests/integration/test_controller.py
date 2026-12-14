@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from sim_drive import SimDrive
 
-from custom_components.garage_door_ble.controller import DriveController, _async_connected, _link
+from custom_components.garage_door_ble.controller import DriveController, Sent, _async_connected, _link
 from custom_components.garage_door_ble.drive_lib import (
     DriveClient,
     DriveDisconnected,
@@ -31,18 +31,6 @@ def drive() -> SimDrive:
 @pytest.fixture
 def controller(hass: HomeAssistant, drive: SimDrive) -> DriveController:
     return DriveController(hass, drive.paired(ADDRESS), "Garage")
-
-
-@pytest.fixture(autouse=True)
-def fast() -> Iterator[None]:
-    """Skip the wait for the flush."""
-    real_sleep = asyncio.sleep
-
-    async def no_sleep(delay: float, *args: object) -> None:
-        await real_sleep(0)
-
-    with patch("custom_components.garage_door_ble.controller.asyncio.sleep", no_sleep):
-        yield
 
 
 async def test_sends_the_channel_and_disconnects(
@@ -77,9 +65,33 @@ async def test_nothing_is_sent_if_no_longer_wanted(
         ),
         patch("custom_components.garage_door_ble.controller.establish_connection", return_value=drive.bleak_client()),
     ):
-        assert await controller.async_send_channel(1, lambda: False) is False
+        assert await controller.async_send_channel(1, lambda: False) is Sent.NOT_SENT
     assert drive.received_channels == []
     assert not drive.is_connected
+
+
+async def test_a_dropped_command_is_unacknowledged(
+    hass: HomeAssistant, controller: DriveController, drive: SimDrive
+) -> None:
+    """Seen live: the drive closes the link right after the command, without its
+    gate state, and the door stands. Not an error - the caller decides."""
+    drive.swallow_commands = 1
+    with (
+        patch(
+            "custom_components.garage_door_ble.controller.bluetooth.async_ble_device_from_address",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "custom_components.garage_door_ble.controller.establish_connection",
+            side_effect=lambda *a, **k: drive.bleak_client(),
+        ),
+    ):
+        assert await controller.async_send_channel(4) is Sent.UNACKNOWLEDGED
+        assert controller.command_latency is None  # only acknowledged commands count
+        assert await controller.async_send_channel(4) is Sent.ACKNOWLEDGED
+    assert drive.received_channels == [4]
+    latency = controller.command_latency
+    assert latency is not None and 0 <= latency < 5
 
 
 async def test_no_connectable_path(hass: HomeAssistant, controller: DriveController) -> None:
@@ -205,5 +217,5 @@ async def test_one_connection_per_drive(hass: HomeAssistant, controller: DriveCo
             for _ in range(5):
                 await asyncio.sleep(0)
             assert connect.await_count == 0
-        assert await task is True
+        assert await task is Sent.ACKNOWLEDGED
     assert drive.received_channels == [4]

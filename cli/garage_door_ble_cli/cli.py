@@ -253,14 +253,14 @@ async def cmd_exec(args: argparse.Namespace) -> None:
 
     async with _open_radio(args) as radio, _connected(radio, address) as client:
         log(f"Sending '{args.action}' (channel {channel})...")
-        await client.open_channel(credentials, channel=channel)
-
-        # The drive doesn't acknowledge a channel command, it just closes the link.
-        # Leaving earlier ourselves could cut off the last chunk.
+        if not await client.open_channel(credentials, channel=channel):
+            # Live: the drive then most likely did not take the command (the door stood).
+            raise SystemExit("The drive did not acknowledge the command - most likely not carried out, try again.")
+        # It answers with its gate state and closes the link itself.
         by_drive = await client.wait_for_disconnect(timeout=2.0)
         if client.disconnect_reason == HCI_CONNECTION_TIMEOUT:
             raise DriveDisconnected("receiving the command", HCI_CONNECTION_TIMEOUT, outcome_unknown=True)
-        log("Sent, the drive closed the connection." if by_drive else "Sent, the drive kept the connection open.")
+        log("Acknowledged, the drive closed the connection." if by_drive else "Acknowledged.")
 
     log("Done.")
 

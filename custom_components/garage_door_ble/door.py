@@ -33,6 +33,8 @@ from .const import (
     DOMAIN,
     MENU_AFTERGLOW,
     START_CONFIRM_TIMEOUT,
+    START_RETRY_AFTER,
+    START_RETRY_UNACKNOWLEDGED,
     STOP_CONFIRM_TIMEOUT,
     STOP_END_MARGIN,
     STOP_FRESH_POSITION,
@@ -41,7 +43,7 @@ from .const import (
     STOP_MIN_SPEED,
     VENTILATION_POSITION,
 )
-from .controller import DriveController
+from .controller import DriveController, Sent
 from .coordinator import DriveCoordinator
 from .drive_lib.menu_settings import (
     SUPRAMATIC_E4_PRODUCT_CLASS,
@@ -147,7 +149,10 @@ class Door:
         self._command_start = 0.0
         self._command_done = 0.0
         self._confirmed = False  # the last command's run was seen (it may be over by now)
-        self.light_on = False
+        self._command_direction = 0  # where the last command sends the door: +1 up, -1 down
+        self._run_ours = False  # the current run is the one of the last command
+        self.light_on: bool | None = False  # None: unknown, a toggle got no acknowledgement
+        self._light_lock = asyncio.Lock()  # one toggle at a time: two quick "on" must not cancel out
         self.afterglow = DEFAULT_AFTERGLOW
         self._afterglow_read = False  # read from the drive, or nothing to read
         self._afterglow_task: asyncio.Task[None] | None = None
@@ -162,8 +167,35 @@ class Door:
         (The run may begin while we are still sending.)"""
         return bool(self._coordinator.moving) and self._coordinator.position_time >= start
 
+    def _run_seen_since(self, start: float) -> bool:
+        """The door runs, and started after `start`: a position changed, or a
+        status packet reported the run. (Right after a restart the positions of
+        a run may not come at all, the status packet does.) Enough to know a
+        command was taken - not for a stop, which needs a fresh position."""
+        moving = bool(self._coordinator.moving)
+        coordinator = self._coordinator
+        # A position change since `start` proves a run even when it is over by now
+        # (a short run, or one whose first new position is already its end) - if it
+        # goes where the command sends the door: a late position of the run before
+        # may come in after `start`. (0: a status packet came since, it decides.)
+        position_changed = coordinator.position_time >= start and coordinator.direction in (
+            0,
+            self._command_direction,
+        )
+        return position_changed or (moving and coordinator.status_moving_time >= start)
+
     def _run_confirmed(self) -> bool:
-        return self._runs_since(self._command_start)
+        return self._run_seen_since(self._command_start)
+
+    def _resting_since(self, start: float) -> bool:
+        """Fresh news that the door stands, and nothing of a run since `start`."""
+        coordinator = self._coordinator
+        return (
+            coordinator.status_fresh
+            and coordinator.moving is False
+            and coordinator.position_time < start
+            and coordinator.status_moving_time < start
+        )
 
     @property
     def _command_in_flight(self) -> bool:
@@ -185,10 +217,9 @@ class Door:
         """+1 opening, -1 closing, 0 unknown or resting."""
         if self.state is not DoorState.MOVING:
             return 0
-        if self._command_in_flight:
-            if self._command is Command.VENTILATE:
-                return -1 if (self._coordinator.position or 0) > VENTILATION_POSITION else 1
-            return -1 if self._command is Command.CLOSE else 1
+        # Until the run's first position, only the command knows where it goes.
+        if self._command_in_flight or (self._run_ours and self._coordinator.position_time < self._command_start):
+            return self._command_direction
         return self._coordinator.direction
 
     # -- commands ----------------------------------------------------------
@@ -202,10 +233,22 @@ class Door:
             return
         if decision is Decision.REJECT:
             raise _error(reject_reason(self.state, self._coordinator.product_class))
-        start = await self._async_send(command)
-        assert start is not None  # nothing to say no
-        if not await self._async_wait_for(lambda: self._runs_since(start), START_CONFIRM_TIMEOUT):
-            if self._is_current(command, start):
+        sending = await self._async_send(command)
+        assert sending is not None  # nothing to say no
+        start, acknowledged = sending
+        latest = start
+        # Unacknowledged, the drive most likely dropped it (seen live): no need to wait long.
+        retry_after = START_RETRY_AFTER if acknowledged else START_RETRY_UNACKNOWLEDGED
+        # Sent, but the door stands: sent once more - if it still stands right
+        # before it goes out (during a run the same channel would stop the door).
+        if not await self._async_wait_for(lambda: self._run_seen_since(start), retry_after) and self._is_current(
+            command, start
+        ):
+            _LOGGER.debug("%s: %s not taken, sending it once more", self._controller.address, command)
+            retry = await self._async_send(command, lambda: self._resting_since(start))
+            latest = start if retry is None else retry[0]
+        if not await self._async_wait_for(lambda: self._run_seen_since(start), START_CONFIRM_TIMEOUT):
+            if self._is_current(command, latest):
                 self._command = None
                 self._notify()
             raise _error("not_started")
@@ -213,12 +256,24 @@ class Door:
     def _is_current(self, command: Command, start: float) -> bool:
         return self._command is command and self._command_start == start
 
-    async def _async_send(self, command: Command, still_wanted: Callable[[], bool] | None = None) -> float | None:
-        """Sends and books the command. Returns when sending started, None if
-        `still_wanted` said no and nothing went out."""
-        previous = self._command, self._command_start, self._command_done, self._confirmed
+    async def _async_send(
+        self, command: Command, still_wanted: Callable[[], bool] | None = None
+    ) -> tuple[float, bool] | None:
+        """Sends and books the command. Returns when sending started and whether
+        the drive acknowledged it, None if `still_wanted` said no and nothing went out."""
+        previous_run_end = self._coordinator.run_end
+        previous = (
+            self._command,
+            self._command_start,
+            self._command_done,
+            self._confirmed,
+            self._command_direction,
+            self._run_ours,
+        )
         start = time.monotonic()
         self._command, self._command_start, self._confirmed = command, start, False
+        self._command_direction, self._run_ours = self._direction_of(command), False
+        self._coordinator.run_end = VENTILATION_POSITION if command is Command.VENTILATE else None
         self._sending += 1
         self._notify()
         try:
@@ -235,14 +290,27 @@ class Door:
             self._sending -= 1
             self._command_done = time.monotonic()
             self._notify()
-        if sent:
+        if sent is not Sent.NOT_SENT:
             self._coordinator.async_follow_run()  # the run's positions are scan responses
-        if not sent:
+        else:
             if self._is_current(command, start):  # as if it had never been pressed
-                self._command, self._command_start, self._command_done, self._confirmed = previous
+                self._coordinator.run_end = previous_run_end
+                (
+                    self._command,
+                    self._command_start,
+                    self._command_done,
+                    self._confirmed,
+                    self._command_direction,
+                    self._run_ours,
+                ) = previous
                 self._notify()
             return None
-        return start
+        return start, sent is Sent.ACKNOWLEDGED
+
+    def _direction_of(self, command: Command) -> int:
+        if command is Command.VENTILATE:
+            return -1 if (self._coordinator.position or 0) > VENTILATION_POSITION else 1
+        return {Command.OPEN: 1, Command.CLOSE: -1}.get(command, 0)
 
     async def _async_stop(self) -> None:
         """An impulse stops a running door, but starts a resting one and is
@@ -271,7 +339,9 @@ class Door:
     def _stop_still_wanted(self, since: float) -> bool:
         """The door runs right now, not only a while ago, and is not about to arrive."""
         age = time.monotonic() - self._coordinator.position_time
-        if not self._runs_since(since) or age > STOP_FRESH_POSITION:
+        # Direction 0: a status packet came after the last position, so it is not
+        # known where the door goes - it may be about to arrive.
+        if not self._runs_since(since) or age > STOP_FRESH_POSITION or self._coordinator.direction == 0:
             return False
         position = self._coordinator.position or 0.0  # set: it changed since `since`
         speed = max(self._coordinator.speed or 0.0, STOP_MIN_SPEED)
@@ -297,15 +367,24 @@ class Door:
 
     async def async_set_light(self, on: bool) -> None:
         """The light channel toggles, so it is only sent when the assumed state
-        differs. While the door runs the drive ignores it (live)."""
-        if on == self.light_on:
-            return
-        if self.state is DoorState.MOVING:
-            raise _error("door_moving")
-        await self._controller.async_send_channel(CHANNEL_LIGHT)
-        self._cancel_light_timer()
-        self.light_on = on
-        self._notify()
+        differs - checked once the toggle before it is through. While the door
+        runs the drive ignores it (live). Unknown, it is sent and the wanted state
+        assumed: if wrong, the user sees it and toggles once more."""
+        async with self._light_lock:
+            if on == self.light_on:
+                return
+            if self.state is DoorState.MOVING:
+                raise _error("door_moving")
+            if await self._controller.async_send_channel(CHANNEL_LIGHT) is not Sent.ACKNOWLEDGED:
+                # It toggles: sent again, a command that was carried out after all
+                # would be undone. Unknown now - the user decides, both ways possible.
+                self._cancel_light_timer()
+                self.light_on = None
+                self._notify()
+                raise _error("light_not_acknowledged")
+            self._cancel_light_timer()
+            self.light_on = on
+            self._notify()
 
     @callback
     def async_restore_light(self, on: bool) -> None:
@@ -334,12 +413,14 @@ class Door:
     def _async_on_update(self) -> None:
         if self._command not in (None, Command.STOP) and not self._confirmed and self._run_confirmed():
             self._confirmed = True  # stays, even if the run is over before the timeout
+            self._run_ours = True
         moving = bool(self._coordinator.moving)
         if moving and not self._was_moving:
             self._cancel_light_timer()
             self.light_on = True
             self._notify()
         elif self._was_moving and not moving:
+            self._run_ours = False
             if self.light_on:
                 self._cancel_light_off = async_call_later(self._hass, self.afterglow, self._async_light_off)
             # Not "is None": the task starts eagerly and may be done before it is assigned.

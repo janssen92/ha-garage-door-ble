@@ -75,7 +75,10 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         self.direction = 0  # +1 opening, -1 closing, 0 unknown/idle
         self._cancel_recheck: CALLBACK_TYPE | None = None
         self._status_moving = False  # the status packet's in_action flag
+        self._status_moving_time = 0.0
         self._run_scan: asyncio.Task[None] | None = None
+        # Where the run of the last command ends short of 0/100 % (ventilation), else None.
+        self.run_end: float | None = None
 
     @property
     def position(self) -> float | None:
@@ -113,6 +116,13 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         return self._position_time
 
     @property
+    def status_moving_time(self) -> float:
+        """time.monotonic() of the last status packet that reported a run, 0 if none.
+        A repeated packet is reported only once: one received after a command
+        means a run that started after it."""
+        return self._status_moving_time
+
+    @property
     def status_fresh(self) -> bool:
         return self._short_packet is not None and time.monotonic() - self._short_packet_time < STATUS_PACKET_TTL
 
@@ -122,17 +132,31 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         whether the position changed recently. None until anything is known.
 
         A run whose "moving" status packet got lost must not look idle: once the
-        position changed twice since the last status packet, it wins. (Once is
-        not enough - the final position and the final status of a run arrive in
-        either order.)"""
+        position changed twice since the last "resting" status packet, it wins.
+        After one change it is unclear - the final position and the final status
+        of a run arrive in either order - so None (unknown) until the position
+        settles: a command now could stop a running door or start a resting one."""
         if self.info is None:
             return None
-        position_recent = self._position is not None and time.monotonic() - self._position_time < POSITION_SETTLE_TIME
+        position_recent = (
+            self._position is not None
+            and time.monotonic() - self._position_time < POSITION_SETTLE_TIME
+            and not self._at_run_end(self._position)
+        )
         if self.status_fresh and self.info.in_action is not None:
-            return self.info.in_action or (self._changes_since_status >= 2 and position_recent)
+            if self.info.in_action or not (position_recent and self._changes_since_status):
+                return self.info.in_action
+            return True if self._changes_since_status >= 2 else None
         if self._position is None:
             return None
         return position_recent
+
+    def _at_run_end(self, position: float) -> bool:
+        """A door at an end, or where the command's run ends, has arrived - no
+        need to wait for the position to settle. (Live, the drive's resting
+        status packet did not come again when it equalled the one before the
+        run: the run looked going on for another POSITION_SETTLE_TIME.)"""
+        return position <= 0 or position >= 100 or position == self.run_end
 
     @callback
     def _async_handle_bluetooth_event(self, service_info: BluetoothServiceInfoBleak, change: BluetoothChange) -> None:
@@ -152,6 +176,10 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
     def _follow_status(self, moving: bool) -> None:
         """A run starts: scan along. It ended: one more scan for the final position."""
         was_moving, self._status_moving = self._status_moving, moving
+        if moving != was_moving:
+            self.direction = 0  # a new run (e.g. from the remote control) may go the other way
+        if moving:
+            self._status_moving_time = self._short_packet_time
         if moving and not was_moving:
             self.async_follow_run()
         elif was_moving and not moving:
@@ -207,6 +235,8 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
                 measurable = self._position_time > 0 and SPEED_MIN_INTERVAL <= elapsed < POSITION_SETTLE_TIME
                 self._speed = abs(position - self._position) / elapsed if measurable else None
                 self.direction = 1 if position > self._position else -1
+                if self._position == self.run_end:  # it leaves where that run ended: another run
+                    self.run_end = None
                 self._position_time = now
                 self._changes_since_status += 1
             self._position = position

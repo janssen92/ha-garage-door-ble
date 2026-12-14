@@ -203,6 +203,9 @@
     "unsupported_drive": {
       "message": "The drive does not report its position, so the door can't be controlled safely. Only drives with product class 2 (SupraMatic 4) are supported."
     },
+    "light_not_acknowledged": {
+      "message": "The drive did not acknowledge the light command; most likely the light did not switch. Check it before trying again - the command toggles."
+    },
     "not_started": {
       "message": "The command was sent, but the door did not start moving."
     },

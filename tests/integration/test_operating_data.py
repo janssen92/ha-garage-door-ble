@@ -16,13 +16,16 @@ from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 from sim_drive import SimDrive
 
+from custom_components.garage_door_ble import controller as controller_module
 from custom_components.garage_door_ble.const import (
     DOMAIN,
     OPERATING_DATA_AFTER_RUN,
     OPERATING_DATA_INTERVAL,
+    OPERATING_DATA_MAX_AGE,
     OPERATING_DATA_RETRY,
+    READ_ATTEMPTS,
 )
-from custom_components.garage_door_ble.controller import DriveBusy, DriveController
+from custom_components.garage_door_ble.controller import DriveBusy, DriveController, Sent
 from custom_components.garage_door_ble.drive_lib import Credentials, DriveClient, NoAcknowledgement
 from custom_components.garage_door_ble.operating_data import (
     SERVICE_CYCLES,
@@ -89,7 +92,6 @@ def controller(hass: HomeAssistant, sim: SimDrive) -> Iterator[DriveController]:
             "custom_components.garage_door_ble.controller.establish_connection",
             side_effect=lambda *a, **k: sim.bleak_client(),
         ),
-        patch("custom_components.garage_door_ble.controller.asyncio.sleep", AsyncMock()),
     ):
         yield DriveController(hass, sim.paired(ADDRESS), "Garage")
 
@@ -122,10 +124,39 @@ async def test_a_command_cancels_a_background_read(controller: DriveController, 
         read = asyncio.create_task(controller.async_read_operating_data())
         await started.wait()
         async with asyncio.timeout(5):  # without giving way it would wait forever
-            assert await controller.async_send_channel(4) is True
+            assert await controller.async_send_channel(4) is Sent.ACKNOWLEDGED
             with pytest.raises(DriveBusy):
                 await read
     assert sim.received_channels == [4]
+
+
+async def test_a_dropped_read_is_tried_again(controller: DriveController, sim: SimDrive) -> None:
+    """Seen live: the drive drops a read now and then, the next one goes through."""
+    sim.drop_reads = 1
+    service, _log = await controller.async_read_operating_data()
+    assert service == {SERVICE_OPERATING_HOURS: 43, SERVICE_CYCLES: 12}
+    assert sim.connections == 2
+
+
+async def test_reads_are_tried_a_few_times_only(controller: DriveController, sim: SimDrive) -> None:
+    sim.drop_reads = READ_ATTEMPTS
+    with pytest.raises(HomeAssistantError) as err:
+        await controller.async_read_operating_data()
+    assert err.value.translation_key == "command_failed"
+    assert sim.connections == READ_ATTEMPTS
+
+
+async def test_no_read_while_a_run_may_be_starting(
+    controller: DriveController, sim: SimDrive, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While connected the drive does not advertise: the run's positions would not come."""
+    await controller.async_send_channel(4)
+    with pytest.raises(DriveBusy):
+        await controller.async_read_operating_data()
+    assert sim.connections == 1
+    monkeypatch.setattr(controller_module, "BACKGROUND_AFTER_COMMAND", 0.0)
+    await controller.async_read_operating_data()
+    assert sim.connections == 2
 
 
 async def test_a_background_read_does_not_wait_for_a_command(hass: HomeAssistant, controller: DriveController) -> None:
@@ -294,6 +325,24 @@ async def test_only_one_retry(
             await _later(hass, freezer, OPERATING_DATA_RETRY + 1)
     assert read.await_count == 2
     assert state_of(hass, HOURS).state == "unavailable"
+
+
+async def test_failed_reads_keep_the_last_values_for_a_while(
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    """Seen live: the drive drops a read now and then. The values are not
+    wrong, only older - until they are really old."""
+    read = AsyncMock(side_effect=[({SERVICE_CYCLES: 12}, [])] + [HomeAssistantError("dropped")] * 20)
+    with patch(READ, read):
+        await _setup(hass, entry_with_key)
+        assert state_of(hass, CYCLES).state == "12"
+        await _later(hass, freezer, OPERATING_DATA_INTERVAL + 1)
+        assert read.await_count >= 2
+        assert state_of(hass, CYCLES).state == "12"
+        await _later(hass, freezer, OPERATING_DATA_MAX_AGE - OPERATING_DATA_INTERVAL - 60)
+        assert state_of(hass, CYCLES).state == "12"
+        await _later(hass, freezer, OPERATING_DATA_INTERVAL)
+    assert state_of(hass, CYCLES).state == "unavailable"
 
 
 async def test_busy_drive_before_the_first_read(hass: HomeAssistant, entry_with_key: MockConfigEntry) -> None:

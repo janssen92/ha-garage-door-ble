@@ -51,9 +51,16 @@ CHANNEL_VENTILATION: Final = 3  # partial opening = ventilation position
 CHANNEL_OPEN: Final = 4
 CHANNEL_CLOSE: Final = 5
 
-# After a command has been sent, the door's position must change within this
+# After a command has been sent, the run must show (position or status) within this
 # many seconds, otherwise the command counts as not carried out.
 START_CONFIRM_TIMEOUT: Final = 10.0
+# A command sent without error after which the door still stands this long is
+# sent once more (seen live: the first "close" shortly after a run was not taken).
+# The run shows in the status packet within ~1.5 s.
+START_RETRY_AFTER: Final = 5.0
+# ... or this soon if the drive did not acknowledge it: live, it had dropped the
+# command then. (Right before it goes out again, the door must still stand.)
+START_RETRY_UNACKNOWLEDGED: Final = 1.0
 # A stop waits at most this long for the run to be confirmed, then it is dropped.
 STOP_CONFIRM_TIMEOUT: Final = 10.0
 # Right before the impulse goes out, the door must still run: its position
@@ -92,5 +99,16 @@ OPERATING_DATA_INTERVAL: Final = 3600.0
 # A failed read is tried once more after this many seconds (after a restart the
 # Bluetooth proxies may not be connected yet).
 OPERATING_DATA_RETRY: Final = 120.0
+# A failed read keeps the last values (they are not wrong, only older) - until
+# the last successful read is this many seconds old; then they go unavailable.
+OPERATING_DATA_MAX_AGE: Final = 3 * OPERATING_DATA_INTERVAL
 # Reads in the background may take longer than a command: a command cancels them.
 BACKGROUND_TIMEOUT: Final = 60.0
+# ... and they do not start this many seconds after a command: while connected the
+# drive does not advertise, so the first positions of its run would be missed (live).
+BACKGROUND_AFTER_COMMAND: Final = 15.0
+# A read is tried this often in all: now and then the drive drops a request right
+# away (reason 0x3b), and the next one goes through (live).
+READ_ATTEMPTS: Final = 3
+# How many of the last commands the measured command latency is the median of.
+COMMAND_LATENCY_SAMPLES: Final = 10

@@ -236,7 +236,7 @@ def test_exec_does_not_report_success_if_the_link_was_lost(
     run: Run, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     Credentials(device_address=ADDRESS, root_id=7, root_key=bytes(32)).save(config_dir=tmp_path)
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit, match="did not acknowledge"):
         run(FakeRadio(FakeDrive(reason=0x08, refuse=True)), "exec", "--address", ADDRESS, "impulse")
     assert "may have carried out" in capsys.readouterr().err
 
@@ -248,6 +248,7 @@ def test_exec_reports_that_the_drive_closed_the_link(
         async def write(self, data: bytes) -> None:
             self.received += data
             if len(self.received) >= struct.unpack_from("<H", self.received, 1)[0]:
+                self._signed(p.NOTIF_GATE_STATE, bytes(16))  # answer, then hang up
                 self.up = False
 
     Credentials(device_address=ADDRESS, root_id=7, root_key=bytes(32)).save(config_dir=tmp_path)

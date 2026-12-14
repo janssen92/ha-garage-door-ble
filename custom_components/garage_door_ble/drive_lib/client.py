@@ -10,6 +10,7 @@ instance - no BLE or crypto details required.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import secrets
 from collections.abc import AsyncIterator, Callable, Coroutine, Iterator, Sequence
 from contextlib import asynccontextmanager, contextmanager
@@ -27,6 +28,7 @@ from .errors import (
 from .protocol import (
     ENCRYPTED_ACK_COMPLETE,
     ENCRYPTED_ACK_ERROR,
+    NOTIF_GATE_STATE,
     NOTIF_LOG_END,
     NOTIF_PROPERTIES_INVALID,
     NOTIF_PROPERTIES_LIST_END,
@@ -56,6 +58,24 @@ from .transport import BleTransport
 _LINK_POLL_INTERVAL = 0.1
 # How long the drive may take to acknowledge the RSA-encrypted registration key.
 ENCRYPTED_ACK_TIMEOUT = 20.0
+# How long the drive may take to answer a channel command with its gate state
+# (seen live: ~0.25 s, then it closes the link itself).
+CHANNEL_ACK_TIMEOUT = 2.0
+
+
+async def _finish(cleanup: Coroutine[Any, Any, None]) -> None:
+    """Runs `cleanup` to its end even if we are cancelled meanwhile (a command
+    pushing a background read aside), and only then passes the cancellation on.
+    Cut off halfway, the link would stay up until the drive drops it (~10 s) -
+    and the command that cancelled us would meet a drive still busy with it."""
+    task = asyncio.ensure_future(cleanup)
+    try:
+        await asyncio.shield(task)
+    except asyncio.CancelledError:
+        while not task.done():  # further cancellations wait for the cleanup too
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.shield(task)
+        raise
 
 
 class DriveClient:
@@ -76,11 +96,14 @@ class DriveClient:
                 await self._transport.start_notify(self._on_notify)
         except BaseException:
             # __aexit__ doesn't run if we fail here - don't leave the link open.
-            await self._disconnect()
+            await _finish(self._disconnect())
             raise
         return self
 
     async def __aexit__(self, *exc_info: object) -> None:
+        await _finish(self._close())
+
+    async def _close(self) -> None:
         try:
             await self._transport.stop_notify()
         except Exception as exc:
@@ -298,13 +321,35 @@ class DriveClient:
             qr_prefix=qr.prefix,
         )
 
-    async def open_channel(self, credentials: Credentials, channel: int = 1) -> None:
+    async def open_channel(
+        self, credentials: Credentials, channel: int = 1, ack_timeout: float = CHANNEL_ACK_TIMEOUT
+    ) -> bool:
         """Sends a signed channel command (phase 2, e.g. open/close the gate).
         Uses the challenge from the most recently received signed notification;
-        call `wait_for_any_notification()` first, otherwise ChallengeMissing."""
+        call `wait_for_any_notification()` first, otherwise ChallengeMissing.
+
+        Returns whether the drive acknowledged the command with its gate state.
+        Seen live: a command it carries out is answered within ~0.25 s; sometimes
+        it drops the link ~0.1 s after the command instead (reason 0x3b), without
+        an answer - and the door does not move. So False means "most likely not
+        taken": the link dropped, or no answer came within `ack_timeout`.
+        Raises DriveDisconnected if the link is gone before the command is out."""
         challenge = self._challenge()
         frame = build_switch_relais_frame(credentials.root_id, channel, credentials.root_key, challenge)
-        await self._write_chunked(frame, f"sending channel command {channel}", outcome_unknown=True)
+        phase = f"sending channel command {channel}"
+        with self._signed_notifications() as queue:
+            await self._write_chunked(frame, phase, outcome_unknown=True)
+
+            async def _gate_state() -> None:
+                while (await queue.get()).notif_type != NOTIF_GATE_STATE:
+                    pass
+
+            try:
+                await self._wait(_gate_state(), ack_timeout, phase, outcome_unknown=True)
+            except (DriveDisconnected, NoAcknowledgement) as exc:
+                self._on_log(f"channel {channel}: no acknowledgement ({exc})")
+                return False
+        return True
 
     async def read_properties(
         self, credentials: Credentials, menu_groups: Sequence[int] | None = None, timeout: float = 10.0
