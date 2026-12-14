@@ -71,6 +71,8 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         self._position: float | None = None
         self._position_time = 0.0
         self._speed: float | None = None
+        self._speed_from: tuple[float, float] | None = None  # (time, position) the speed is measured from
+        self._stopped_time = 0.0  # time.monotonic() of the last acknowledged stop
         self._changes_since_status = 0
         self.direction = 0  # +1 opening, -1 closing, 0 unknown/idle
         self._cancel_recheck: CALLBACK_TYPE | None = None
@@ -135,7 +137,11 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         position changed twice since the last "resting" status packet, it wins.
         After one change it is unclear - the final position and the final status
         of a run arrive in either order - so None (unknown) until the position
-        settles: a command now could stop a running door or start a resting one."""
+        settles: a command now could stop a running door or start a resting one.
+        For the same reason a "resting" status packet amid the positions of a run
+        (seen live) is no end: unclear, and moving again with the next positions.
+        An acknowledged stop counts like a fresh "resting" status packet: the
+        drive sends none after it for many seconds (seen live)."""
         if self.info is None:
             return None
         position_recent = (
@@ -143,13 +149,24 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
             and time.monotonic() - self._position_time < POSITION_SETTLE_TIME
             and not self._at_run_end(self._position)
         )
+        now = time.monotonic()
+        if self._stopped_time > self._short_packet_time and now - self._stopped_time < STATUS_PACKET_TTL:
+            return self._changes_since_status >= 2
         if self.status_fresh and self.info.in_action is not None:
-            if self.info.in_action or not (position_recent and self._changes_since_status):
+            if self.info.in_action or not position_recent:
                 return self.info.in_action
             return True if self._changes_since_status >= 2 else None
         if self._position is None:
             return None
         return position_recent
+
+    @callback
+    def async_stopped(self) -> None:
+        """The drive acknowledged a stop: the run is over unless the positions go on."""
+        self._stopped_time = time.monotonic()
+        self._changes_since_status = 0
+        self.async_update_listeners()
+        self._schedule_recheck()
 
     def _at_run_end(self, position: float) -> bool:
         """A door at an end, or where the command's run ends, has arrived - no
@@ -230,10 +247,7 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
             # The first position seen is no change: the door does not count as moving.
             if self._position is not None:
                 now = time.monotonic()
-                elapsed = now - self._position_time
-                # Packets moments apart (e.g. via two proxies) give no usable speed.
-                measurable = self._position_time > 0 and SPEED_MIN_INTERVAL <= elapsed < POSITION_SETTLE_TIME
-                self._speed = abs(position - self._position) / elapsed if measurable else None
+                self._measure_speed(now, position)
                 self.direction = 1 if position > self._position else -1
                 if self._position == self.run_end:  # it leaves where that run ended: another run
                     self.run_end = None
@@ -247,6 +261,17 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         if new_class or new_serial:
             self.product_class = info.product_class or self.product_class
             self._remember_product(info)
+
+    def _measure_speed(self, now: float, position: float) -> None:
+        """Over at least SPEED_MIN_INTERVAL: positions moments apart (several
+        per second, some via two proxies) give no usable speed."""
+        start = self._speed_from
+        if start is None or now - self._position_time >= POSITION_SETTLE_TIME:  # a new run
+            self._speed, self._speed_from = None, (now, position)
+            return
+        elapsed = now - start[0]
+        if elapsed >= SPEED_MIN_INTERVAL:
+            self._speed, self._speed_from = abs(position - start[1]) / elapsed, (now, position)
 
     def _remember_product(self, info: AdvertisementInfo) -> None:
         """Persist product data learned from the advertisement, so the long packet

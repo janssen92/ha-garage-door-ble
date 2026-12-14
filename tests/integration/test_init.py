@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNKNOWN
@@ -128,7 +129,9 @@ async def test_moving_from_status_flag_then_position(
     assert state_of(hass, COVER).state == "open"
 
 
-async def test_positions_after_an_idle_status_mean_moving(hass: HomeAssistant, entry_with_key: MockConfigEntry) -> None:
+async def test_positions_after_an_idle_status_mean_moving(
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
     """The status packet with the moving flag can get lost; a fresh "idle" must
     not hide a run that the positions show - a second "close" would stop it."""
     await _setup(hass, entry_with_key)
@@ -142,7 +145,13 @@ async def test_positions_after_an_idle_status_mean_moving(hass: HomeAssistant, e
     assert state_of(hass, MOVING).state == "on"
     assert state_of(hass, COVER).state == "closing"
 
-    inject(hass, short_packet(position=90))  # a new status packet counts again
+    # A new "resting" status packet amid the positions is no end yet (seen live mid-run) ...
+    inject(hass, short_packet(position=90))
+    await hass.async_block_till_done()
+    assert state_of(hass, MOVING).state == "unknown"
+    # ... but once the position has settled it counts.
+    freezer.tick(11)
+    async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert state_of(hass, MOVING).state == "off"
 
@@ -167,3 +176,23 @@ async def test_diagnostics_redact_key(
         assert diagnostics["advertisement"][key] == "**REDACTED**"
     assert diagnostics["has_key"] is True
     assert diagnostics["advertisement"]["opening_progress_percent"] == 40.0
+
+
+@pytest.mark.observed("docs/drive.md: Advertisement - an idle status packet in the middle of a run")
+async def test_an_idle_status_amid_the_positions_is_no_end(
+    hass: HomeAssistant, entry_with_key: MockConfigEntry
+) -> None:
+    """Live: the cover showed "open" for a moment in the middle of runs; then
+    the operating data were read - a connection that made the drive drop a stop."""
+    await _setup(hass, entry_with_key)
+    for position in (100, 96, 92, 88):
+        inject(hass, short_packet(position=position, moving=True))
+        inject(hass, long_packet(position=position))
+    inject(hass, short_packet(position=75, moving=False))
+    await hass.async_block_till_done()
+    assert state_of(hass, MOVING).state != "off"
+    inject(hass, long_packet(position=84))
+    inject(hass, long_packet(position=80))
+    await hass.async_block_till_done()
+    assert state_of(hass, MOVING).state == "on"
+    assert state_of(hass, COVER).state == "closing"

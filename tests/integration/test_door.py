@@ -480,11 +480,13 @@ async def test_stop_dropped_when_the_door_may_have_arrived_unseen(
     hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
 ) -> None:
     """Between two advertisements the door moves on; one may get lost. A closing
-    door last seen at 12 % can be at its end when the impulse arrives - and an
+    door last seen at 8 % can be at its end when the impulse arrives - and an
     impulse on a door at rest opens it."""
-    drive.at(20, moving=True)
-    freezer.tick(0.5)
-    drive.at(12, moving=True)
+    drive.at(18, moving=True)
+    freezer.tick(1.0)
+    drive.at(13, moving=True)
+    freezer.tick(1.0)
+    drive.at(8, moving=True)  # 5 %/s, about the real speed
     await _settle(hass)
     await _cover(hass, "stop_cover")
     assert drive.channels == []
@@ -494,11 +496,11 @@ async def test_an_almost_stale_position_is_extrapolated_far(
     hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
 ) -> None:
     """Scan finding: a position change up to STOP_FRESH_POSITION old still counts.
-    It does, but the door is assumed to have run on at STOP_MIN_SPEED (about three
-    times the real speed): last seen at 40 % nearly 3 s ago, it may be closed."""
-    drive.at(50, moving=True)
+    It does, but the door is assumed to have run on at least at STOP_MIN_SPEED:
+    last seen at 20 % nearly 3 s ago, it may be closed."""
+    drive.at(30, moving=True)
     freezer.tick(1.0)
-    drive.at(40, moving=True)
+    drive.at(20, moving=True)
     await _settle(hass)
     freezer.tick(2.9)
     await _cover(hass, "stop_cover")
@@ -534,12 +536,11 @@ async def test_a_late_position_of_the_run_before_confirms_no_command(hass: HomeA
 async def test_a_fast_door_is_extrapolated_with_its_own_speed(
     hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
 ) -> None:
-    drive.at(80, moving=True)
-    freezer.tick(0.5)
-    drive.at(60, moving=True)
-    freezer.tick(0.5)
-    drive.at(40, moving=True)  # 40 %/s
-    freezer.tick(0.5)
+    drive.at(90, moving=True)
+    for position in (70, 50, 30):  # 20 %/s
+        freezer.tick(1.0)
+        drive.at(position, moving=True)
+    freezer.tick(0.5)  # at STOP_MIN_SPEED it would be at 21 %
     await _settle(hass)
     await _cover(hass, "stop_cover")
     assert drive.channels == []
@@ -885,3 +886,62 @@ async def test_afterglow_of_an_unknown_drive_is_not_read(
         drive.at(100)
         await hass.async_block_till_done(wait_background_tasks=True)
     read.assert_not_awaited()
+
+
+@pytest.mark.observed("docs/drive.md: Advertisement - a full run took 18 s up and 22 s down")
+async def test_a_stop_low_on_a_closing_run_goes_out(
+    hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
+) -> None:
+    """Live: a stop pressed at ~30 % on a closing door (positions as seen, ~4.7 %/s)
+    was dropped as "about to arrive" - the door was assumed to run 15 %/s."""
+    for tick, position in ((0.0, 32), (0.23, 31), (0.26, 30), (0.2, 29), (0.66, 25), (0.26, 24)):
+        freezer.tick(tick)
+        drive.at(position, moving=True)
+    await _settle(hass)
+    freezer.tick(0.41)  # connecting
+    await _cover(hass, "stop_cover")
+    assert drive.channels == [CHANNEL_IMPULSE]
+
+
+@pytest.mark.observed("docs/drive.md: Advertisement - no new status packet after a stop")
+async def test_an_acknowledged_stop_ends_the_run_at_once(hass: HomeAssistant, drive: Drive) -> None:
+    """Live: after a stop the cover showed "opening" for 13 s - no status packet
+    came to say the door stood, only the positions settling did."""
+    drive.at(40, moving=True)
+    drive.at(44, moving=True)
+    await _settle(hass)
+    await _cover(hass, "stop_cover")
+    await _settle(hass)
+    assert state_of(hass, COVER).state == "open"
+    # It does run on (the impulse was swallowed): the positions say so.
+    drive.advertises(46, 48)()
+    await _settle(hass)
+    assert state_of(hass, COVER).state == "opening"
+
+
+@pytest.mark.observed("docs/drive.md: Channels - a stop that got no acknowledgement, the door ran on")
+async def test_an_unacknowledged_stop_is_sent_again_while_the_door_runs(hass: HomeAssistant, drive: Drive) -> None:
+    drive.at(80, moving=True)
+    drive.at(75, moving=True)
+    await _settle(hass)
+    drive.unacknowledged = 1
+    stop = asyncio.create_task(_cover(hass, "stop_cover"))
+    await _until(lambda: len(drive.channels) == 1)
+    drive.advertises(72, 70)()  # it runs on
+    await stop
+    assert drive.channels == [CHANNEL_IMPULSE, CHANNEL_IMPULSE]
+
+
+@pytest.mark.observed("docs/drive.md: Channels - impulse on a resting door runs")
+async def test_an_unacknowledged_stop_is_not_sent_again_without_news(
+    hass: HomeAssistant, drive: Drive, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Unacknowledged, the drive may have stopped all the same: without a new
+    position a second impulse could start the door again."""
+    monkeypatch.setattr(door_module, "STOP_RETRY_WAIT", 0.1, raising=False)
+    drive.at(80, moving=True)
+    drive.at(75, moving=True)
+    await _settle(hass)
+    drive.unacknowledged = 1
+    await _cover(hass, "stop_cover")
+    assert drive.channels == [CHANNEL_IMPULSE]

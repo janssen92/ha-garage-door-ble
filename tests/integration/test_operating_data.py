@@ -23,6 +23,7 @@ from custom_components.garage_door_ble.const import (
     OPERATING_DATA_INTERVAL,
     OPERATING_DATA_MAX_AGE,
     OPERATING_DATA_RETRY,
+    POSITION_SETTLE_TIME,
     READ_ATTEMPTS,
 )
 from custom_components.garage_door_ble.controller import DriveBusy, DriveController, Sent
@@ -390,3 +391,33 @@ async def test_the_pairing_window_warning_and_sensor_are_gone(
     assert ir.async_get(hass).async_get_issue(DOMAIN, issue) is None
     assert entity_registry.async_get_entity_id("binary_sensor", DOMAIN, f"{ADDRESS}_admins_can_be_teached") is None
     assert hass.states.get("binary_sensor.garage_pairing_window_open") is None
+
+
+@pytest.mark.observed("docs/drive.md: Advertisement - an idle status packet in the middle of a run")
+async def test_no_read_while_the_next_run_may_be_going(
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    """Live: the read after a run came while the next run was going (its positions
+    came between "resting" status packets) - and its connection made the drive
+    drop a stop."""
+    read = AsyncMock(return_value=({}, []))
+    with patch(READ, read), patch(PROPERTIES, AsyncMock(return_value={})):
+        await _setup(hass, entry_with_key)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        read.reset_mock()
+        _run(hass, 10, end=100)
+        await hass.async_block_till_done()
+        freezer.tick(OPERATING_DATA_AFTER_RUN - 1)
+        async_fire_time_changed(hass)
+        inject(hass, short_packet(position=100))  # the next run: "resting" status ...
+        inject(hass, long_packet(position=98))  # ... and positions
+        await hass.async_block_till_done()
+        freezer.tick(2)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert read.await_count == 0
+
+        await _later(hass, freezer, POSITION_SETTLE_TIME)  # it has settled: a run is over ...
+        assert read.await_count == 0
+        await _later(hass, freezer, OPERATING_DATA_AFTER_RUN + 1)  # ... read after it as usual
+        assert read.await_count == 1
