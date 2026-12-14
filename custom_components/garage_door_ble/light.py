@@ -49,7 +49,7 @@ class DriveLight(DriveEntity, LightEntity, RestoreEntity):
         self.async_on_remove(self._door.async_add_listener(self.async_write_ha_state))
 
     @property
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
         return self._door.light_on
 
     async def async_turn_on(self, **kwargs: Any) -> None:

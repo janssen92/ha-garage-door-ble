@@ -505,6 +505,32 @@ async def test_an_almost_stale_position_is_extrapolated_far(
     assert drive.channels == []
 
 
+async def test_stop_dropped_when_a_status_packet_hid_the_direction(hass: HomeAssistant, drive: Drive) -> None:
+    """Review finding: the "moving" status packet after the run's positions
+    resets the direction - unknown where the door goes, it may be about to
+    arrive at 0 % (a stop there would start it again)."""
+    drive.at(40)
+    await _settle(hass)
+    drive.advertises(25, 10)()
+    inject(hass, short_packet(position=10, moving=True))
+    await _settle(hass)
+    await _cover(hass, "stop_cover")
+    assert drive.channels == []
+
+
+async def test_a_late_position_of_the_run_before_confirms_no_command(hass: HomeAssistant, drive: Drive) -> None:
+    """Review finding: the end position of the run before, coming in after a
+    new command, goes the other way - it proves nothing: "not started". (Not
+    resent either: the door was not seen resting since.)"""
+    drive.at(50)
+    await _settle(hass)
+    drive.reaction[CHANNEL_CLOSE] = drive.advertises(60)  # late: the open run before
+    with pytest.raises(HomeAssistantError) as err:
+        await _cover(hass, "close_cover")
+    assert err.value.translation_key == "not_started"
+    assert drive.channels == [CHANNEL_CLOSE]
+
+
 async def test_a_fast_door_is_extrapolated_with_its_own_speed(
     hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
 ) -> None:
@@ -718,6 +744,10 @@ async def test_unacknowledged_light_is_reported_not_resent(hass: HomeAssistant, 
         await _light(hass, "turn_on")
     assert err.value.translation_key == "light_not_acknowledged"
     assert drive.channels == [CHANNEL_LIGHT]
+    # It may have toggled or not: unknown, so either command goes out.
+    assert state_of(hass, LIGHT).state == "unknown"
+    await _light(hass, "turn_off")
+    assert drive.channels == [CHANNEL_LIGHT, CHANNEL_LIGHT]
     assert state_of(hass, LIGHT).state == "off"
 
 

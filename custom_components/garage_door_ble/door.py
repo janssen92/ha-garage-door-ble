@@ -151,7 +151,7 @@ class Door:
         self._confirmed = False  # the last command's run was seen (it may be over by now)
         self._command_direction = 0  # where the last command sends the door: +1 up, -1 down
         self._run_ours = False  # the current run is the one of the last command
-        self.light_on = False
+        self.light_on: bool | None = False  # None: unknown, a toggle got no acknowledgement
         self._light_lock = asyncio.Lock()  # one toggle at a time: two quick "on" must not cancel out
         self.afterglow = DEFAULT_AFTERGLOW
         self._afterglow_read = False  # read from the drive, or nothing to read
@@ -175,8 +175,14 @@ class Door:
         moving = bool(self._coordinator.moving)
         coordinator = self._coordinator
         # A position change since `start` proves a run even when it is over by now
-        # (a short run, or one whose first new position is already its end).
-        return coordinator.position_time >= start or (moving and coordinator.status_moving_time >= start)
+        # (a short run, or one whose first new position is already its end) - if it
+        # goes where the command sends the door: a late position of the run before
+        # may come in after `start`. (0: a status packet came since, it decides.)
+        position_changed = coordinator.position_time >= start and coordinator.direction in (
+            0,
+            self._command_direction,
+        )
+        return position_changed or (moving and coordinator.status_moving_time >= start)
 
     def _run_confirmed(self) -> bool:
         return self._run_seen_since(self._command_start)
@@ -333,7 +339,9 @@ class Door:
     def _stop_still_wanted(self, since: float) -> bool:
         """The door runs right now, not only a while ago, and is not about to arrive."""
         age = time.monotonic() - self._coordinator.position_time
-        if not self._runs_since(since) or age > STOP_FRESH_POSITION:
+        # Direction 0: a status packet came after the last position, so it is not
+        # known where the door goes - it may be about to arrive.
+        if not self._runs_since(since) or age > STOP_FRESH_POSITION or self._coordinator.direction == 0:
             return False
         position = self._coordinator.position or 0.0  # set: it changed since `since`
         speed = max(self._coordinator.speed or 0.0, STOP_MIN_SPEED)
@@ -360,7 +368,8 @@ class Door:
     async def async_set_light(self, on: bool) -> None:
         """The light channel toggles, so it is only sent when the assumed state
         differs - checked once the toggle before it is through. While the door
-        runs the drive ignores it (live)."""
+        runs the drive ignores it (live). Unknown, it is sent and the wanted state
+        assumed: if wrong, the user sees it and toggles once more."""
         async with self._light_lock:
             if on == self.light_on:
                 return
@@ -368,7 +377,10 @@ class Door:
                 raise _error("door_moving")
             if await self._controller.async_send_channel(CHANNEL_LIGHT) is not Sent.ACKNOWLEDGED:
                 # It toggles: sent again, a command that was carried out after all
-                # would be undone. The assumed state stays; the user decides.
+                # would be undone. Unknown now - the user decides, both ways possible.
+                self._cancel_light_timer()
+                self.light_on = None
+                self._notify()
                 raise _error("light_not_acknowledged")
             self._cancel_light_timer()
             self.light_on = on
