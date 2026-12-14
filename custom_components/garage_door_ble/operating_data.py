@@ -93,7 +93,7 @@ class OperatingDataCoordinator(DataUpdateCoordinator[OperatingData]):
     async def _async_update_data(self) -> OperatingData:
         if self._may_run():  # also the hourly read: its connection may make the drive drop a stop
             self._read_later(OPERATING_DATA_AFTER_RUN)
-            if self.data is not None:
+            if self.data is not None and time.monotonic() - self._read_at < OPERATING_DATA_MAX_AGE:
                 return self.data
             raise UpdateFailed("the door may be running")
         retrying, self._retrying = self._retrying, False

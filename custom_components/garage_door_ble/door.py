@@ -337,7 +337,8 @@ class Door:
             if not await self._async_wait_for(lambda: self._runs_since(since), STOP_CONFIRM_TIMEOUT):
                 _LOGGER.debug("%s: stop dropped, the run was not confirmed in time", self._name)
                 return
-            sent = await self._async_send(Command.STOP, lambda: self._stop_still_wanted(since))
+            run_end = self._coordinator.run_end  # sending the stop clears it
+            sent = await self._async_send(Command.STOP, lambda: self._stop_still_wanted(since, run_end))
             if sent is None:
                 return
             if sent[1]:
@@ -345,20 +346,21 @@ class Door:
                 return
             # Not acknowledged: the drive may have dropped it (seen live, the door
             # ran on) or carried it out. Only positions going on tell - then once more.
-            done, direction = self._command_done, self._coordinator.direction
+            done, direction, origin = self._command_done, self._coordinator.direction, self._coordinator.position or 0.0
             if await self._async_wait_for(
-                lambda: bool(self._coordinator.moving) and self._coordinator.runs_on_since(done, direction),
+                lambda: bool(self._coordinator.moving) and self._coordinator.runs_on_since(done, direction, origin),
                 STOP_RETRY_WAIT,
             ):
                 _LOGGER.debug("%s: stop not acknowledged and the door runs on, sending it once more", self._name)
-                again = await self._async_send(Command.STOP, lambda: self._stop_still_wanted(done))
+                again = await self._async_send(Command.STOP, lambda: self._stop_still_wanted(done, run_end))
                 if again is not None and again[1]:
                     self._coordinator.async_stopped()
         finally:
             self._stopping = False
 
-    def _stop_still_wanted(self, since: float) -> bool:
-        """The door runs right now, not only a while ago, and is not about to arrive."""
+    def _stop_still_wanted(self, since: float, run_end: float | None) -> bool:
+        """The door runs right now, not only a while ago, and is not about to arrive
+        at an end or where its run ends (`run_end`, the ventilation position)."""
         age = time.monotonic() - self._coordinator.position_time
         # Direction 0: a status packet came after the last position, so it is not
         # known where the door goes - it may be about to arrive.
@@ -373,7 +375,8 @@ class Door:
         position = self._coordinator.position or 0.0  # set: it changed since `since`
         speed = max(self._coordinator.speed or 0.0, STOP_MIN_SPEED)
         expected = position + self._coordinator.direction * speed * (age + STOP_LATENCY)  # direction: +1/-1
-        if not STOP_END_MARGIN < expected < 100 - STOP_END_MARGIN:
+        past_run_end = run_end is not None and (expected - run_end) * self._coordinator.direction > -STOP_END_MARGIN
+        if past_run_end or not STOP_END_MARGIN < expected < 100 - STOP_END_MARGIN:
             _LOGGER.debug(
                 "%s: stop dropped: at %.0f %% %.1f s ago, it may be at its end (%.0f %%)",
                 self._name,

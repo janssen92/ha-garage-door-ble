@@ -953,6 +953,7 @@ async def test_an_unacknowledged_stop_is_not_sent_again_without_news(
     [
         (74,),  # only the final position comes
         (74, 75),  # and an older one late, via a second proxy (docs/drive.md: positions out of order)
+        (76, 74),  # the older one first, then the final one
     ],
 )
 async def test_an_unacknowledged_stop_is_not_sent_again_on_the_final_position(
@@ -1010,3 +1011,33 @@ async def test_the_end_of_the_stop_window_is_shown_without_news(
     async_fire_time_changed(hass)
     await _settle(hass)
     assert state_of(hass, COVER).state == "opening"
+
+
+@pytest.mark.assumed("an impulse on a door resting at the ventilation position starts it, as at its ends")
+async def test_stop_dropped_when_the_door_may_have_reached_the_ventilation_position(
+    hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
+) -> None:
+    drive.at(0)
+    await _settle(hass)
+    drive.reaction[CHANNEL_VENTILATION] = drive.advertises(3)
+    await hass.services.async_call("button", "press", {"entity_id": VENTILATION}, blocking=True)
+    freezer.tick(1.0)
+    inject(hass, long_packet(position=8))  # 5 %/s: at 11 % within the stop latency
+    await _settle(hass)
+    await _cover(hass, "stop_cover")
+    assert drive.channels == [CHANNEL_VENTILATION]
+
+
+@pytest.mark.assumed("the ventilation position is no end: a stop well before it goes out")
+async def test_a_stop_well_before_the_ventilation_position_goes_out(
+    hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
+) -> None:
+    drive.at(100)
+    await _settle(hass)
+    drive.reaction[CHANNEL_VENTILATION] = drive.advertises(95)
+    await hass.services.async_call("button", "press", {"entity_id": VENTILATION}, blocking=True)
+    freezer.tick(1.0)
+    inject(hass, long_packet(position=90))
+    await _settle(hass)
+    await _cover(hass, "stop_cover")
+    assert drive.channels == [CHANNEL_VENTILATION, CHANNEL_IMPULSE]

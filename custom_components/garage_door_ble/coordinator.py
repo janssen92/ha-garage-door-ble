@@ -119,11 +119,12 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         """time.monotonic() of the last position change, 0 if none seen yet."""
         return self._position_time
 
-    def runs_on_since(self, start: float, direction: int) -> bool:
-        """Two position changes since `start`, the later one further in `direction`:
-        the door runs on. One change may be where a run ended, and positions come
-        out of order (two proxies) - a late older one goes back."""
-        positions = [position for time_, position in self._changes if time_ >= start]
+    def runs_on_since(self, start: float, direction: int, origin: float) -> bool:
+        """Two positions since `start` beyond `origin` (where the door was then), the
+        later one further in `direction`: the door runs on. One may be where a run
+        ended, and positions come out of order (two proxies): a late older one is
+        not beyond `origin`."""
+        positions = [p for time_, p in self._changes if time_ >= start and (p - origin) * direction > 0]
         return len(positions) >= 2 and (positions[-1] - positions[0]) * direction > 0
 
     @property

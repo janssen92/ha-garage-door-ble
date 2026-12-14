@@ -441,3 +441,18 @@ async def test_no_hourly_read_while_the_door_runs(
         await hass.async_block_till_done()
         await _later(hass, freezer, 3)  # the hourly read is due amid the run
         assert read.await_count == 0
+
+
+@pytest.mark.assumed("values older than OPERATING_DATA_MAX_AGE stay unavailable, also while a run defers the read")
+async def test_a_deferred_read_does_not_revive_old_values(
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    read = AsyncMock(side_effect=[({SERVICE_CYCLES: 12}, [])] + [HomeAssistantError("dropped")] * 20)
+    with patch(READ, read), patch(PROPERTIES, AsyncMock(return_value={})):
+        await _setup(hass, entry_with_key)
+        await _later(hass, freezer, OPERATING_DATA_MAX_AGE + 60)
+        assert state_of(hass, CYCLES).state == "unavailable"
+        for step in range(int(OPERATING_DATA_INTERVAL // 20) + 1):  # an hour of runs: the hourly read is deferred
+            inject(hass, short_packet(position=40, moving=True, low_battery=step % 2 == 1))  # changed: reported
+            await _later(hass, freezer, 20)
+            assert state_of(hass, CYCLES).state == "unavailable"
