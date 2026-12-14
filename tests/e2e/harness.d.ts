@@ -9,8 +9,8 @@ interface MountOptions {
   unpaired?: number[];
   /** The page runs in the companion app with its QR scanner. */
   app?: boolean;
-  /** Notification card: the saved automation (none: the API answers 404). */
-  automation?: Record<string, unknown>;
+  /** Notification card: the saved automation (none: the API answers 404, "unreadable": 500). */
+  automation?: Record<string, unknown> | "unreadable";
   /** Notification card: what the integration says about its blueprint (default "current"). */
   blueprint?: "current" | "missing" | "modified";
   /** Notification card: URL paths of the storage dashboards; "garage-doors" is the strategy's. */

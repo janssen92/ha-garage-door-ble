@@ -81,7 +81,9 @@ const hass = (value) => ({
     win.api.push({ method, path, data: data ?? null });
     if (path === `config/automation/config/${AUTOMATION_ID}`) {
       if (method === "POST") return { result: "ok" };
-      if (!options.automation) throw { message: "Resource not found" };
+      // As Home Assistant's callApi rejects: 404 while there is none yet.
+      if (options.automation === "unreadable") throw { error: "Response error: 500", status_code: 500, body: null };
+      if (!options.automation) throw { error: "Response error: 404", status_code: 404, body: { message: "Resource not found" } };
       return options.automation;
     }
     if (method === "DELETE") return null;

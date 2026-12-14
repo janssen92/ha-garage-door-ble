@@ -472,4 +472,4 @@ async def test_a_pending_read_ends_with_home_assistant(hass: HomeAssistant, entr
 
     assert pending()  # the read after the busy drive
     await hass.async_stop(force=True)
-    assert all(job.cancel_on_shutdown for job in pending())
+    assert not pending()

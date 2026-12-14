@@ -8,6 +8,7 @@ import {
   BLUEPRINT_PATH,
   automationConfig,
   automationOf,
+  automationResult,
   errorText,
   inputProblem,
   inputsOf,
@@ -221,6 +222,24 @@ describe("renderNotify", () => {
     const saved = renderNotify(model({ setup: { blueprint: "current", dashboard: true, config: {} }, busy: true }));
     assert.match(saved.actions, /data-save disabled>Speichern/);
     assert.match(saved.setup, /^<div class="setup"><h3>Einrichtung<\/h3>/);
+  });
+});
+
+describe("automationResult", () => {
+  it("takes only a 404 as no automation yet; anything else must not let the defaults overwrite it", () => {
+    assert.deepEqual(automationResult({ status: "fulfilled", value: { alias: "a" } }), { alias: "a" });
+    assert.equal(automationResult({ status: "rejected", reason: { error: "Response error: 404", status_code: 404 } }), null);
+    assert.equal(automationResult({ status: "rejected", reason: { error: "Response error: 500", status_code: 500 } }), "failed");
+    assert.equal(automationResult({ status: "rejected", reason: { error: "Request error" } }), "failed");
+    assert.equal(automationResult({ status: "rejected", reason: new Error("offline") }), "failed");
+    assert.equal(automationResult({ status: "fulfilled", value: "not json" }), "failed");
+  });
+
+  it("shows no form and saves nothing after a failed read", () => {
+    const parts = renderNotify(model({ setup: { blueprint: "current", dashboard: true, config: "failed" } }));
+    assert.equal(parts.showForm, false);
+    assert.match(parts.actions, /data-save disabled/);
+    assert.match(parts.actions, /ließen sich nicht lesen/);
   });
 });
 

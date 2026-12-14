@@ -112,3 +112,14 @@ test("users see only the status", async ({ page }) => {
   expect(await page.evaluate(() => window.ws)).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test("a failed read of the automation does not offer the defaults to save", async ({ page }) => {
+  const errors = await mount(page, { automation: "unreadable", dashboards: ["garage-doors"] });
+  await expect(card(page).locator(".problem")).toHaveText(
+    "Die Benachrichtigungs-Einstellungen ließen sich nicht lesen. Seite neu laden, um es nochmal zu versuchen.",
+  );
+  await expect(card(page).locator("[data-save]")).toBeDisabled();
+  await expect(card(page).locator("ha-form")).toHaveCount(0);
+  expect((await page.evaluate(() => window.api)).filter((call) => call.method === "POST")).toEqual([]);
+  expect(errors).toEqual([]);
+});

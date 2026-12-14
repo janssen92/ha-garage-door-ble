@@ -20,40 +20,26 @@ import {
 } from "./garage-door-art.js";
 import { openPairing } from "./garage-door-pairing.js";
 import { NOTIFY_CARD_TYPE, defineNotify } from "./garage-door-notify.js";
-import { TEXTS } from "./garage-door-texts.js";
+import {
+  PLATFORM,
+  STRATEGY_TYPE,
+  escapeHtml,
+  findDoors,
+  texts,
+} from "./garage-door-common.js";
 
-export const PLATFORM = "garage_door_ble";
+export { PLATFORM, STRATEGY_TYPE, escapeHtml, findDoors, texts };
+/** @typedef {import("./garage-door-common.js").Role} Role */
+/** @typedef {import("./garage-door-common.js").RegistryEntity} RegistryEntity */
+/** @typedef {import("./garage-door-common.js").RegistryDevice} RegistryDevice */
+/** @typedef {import("./garage-door-common.js").Door} Door */
+/** @typedef {import("./garage-door-common.js").Texts} Texts */
+
 export const CARD_TYPE = "garage-door-ble-card";
-export const STRATEGY_TYPE = "garage-door-ble";
 export const MAX_DOORS = 6;
 const STRATEGY_EDITOR = "garage-door-ble-strategy-editor";
 /** Below this width (px) the card puts at most 3 doors in a row and stacks its head. */
 export const NARROW = 520;
-
-/**
- * What an entity of the integration is for. `cover` and `light` by domain, the rest by translation key.
- * @typedef {"cover" | "light" | "position" | "moving" | "open_level" | "acknowledge_alarm" | "ventilation"
- *   | "warning_after" | "alarm_after" | "repeat" | "ventilation_max" | "ventilation_hint"
- *   | "operating_hours" | "cycles" | "last_event" | "open_alarm"} Role
- */
-
-/** @type {readonly Role[]} */
-const KEYED_ROLES = [
-  "position",
-  "moving",
-  "open_level",
-  "acknowledge_alarm",
-  "ventilation",
-  "warning_after",
-  "alarm_after",
-  "repeat",
-  "ventilation_max",
-  "ventilation_hint",
-  "operating_hours",
-  "cycles",
-  "last_event",
-  "open_alarm",
-];
 
 /** @type {readonly Role[]} */
 const SETTINGS = ["warning_after", "alarm_after", "repeat", "ventilation_max", "ventilation_hint"];
@@ -71,11 +57,6 @@ const VENTILATION = 11;
 
 /**
  * The parts of Home Assistant's frontend objects that are used here.
- * @typedef {{ entity_id: string, device_id?: string | null, platform?: string, translation_key?: string | null }} RegistryEntity
- * @typedef {{
- *   id: string, name?: string | null, name_by_user?: string | null,
- *   config_entries?: string[], primary_config_entry?: string | null,
- * }} RegistryDevice
  * @typedef {{ state: string, attributes: Record<string, unknown> }} EntityState
  * @typedef {{
  *   entities: Record<string, RegistryEntity>,
@@ -86,8 +67,6 @@ const VENTILATION = 11;
  *   user?: { is_admin?: boolean },
  * } & Omit<import("./garage-door-pairing.js").PairingHass, "language">} Hass
  */
-
-/** @typedef {{ deviceId: string, entryId: string | null, name: string, entities: Partial<Record<Role, string>> }} Door */
 
 /**
  * One door as the card sees it.
@@ -110,47 +89,6 @@ const VENTILATION = 11;
  *   pairEntry: string | null,
  * }} DoorView
  */
-
-/**
- * @param {RegistryEntity} entity
- * @returns {Role | undefined}
- */
-function roleOf(entity) {
-  const domain = entity.entity_id.split(".", 1)[0];
-  if (domain === "cover") return "cover";
-  if (domain === "light") return "light";
-  const key = entity.translation_key;
-  return KEYED_ROLES.find((role) => role === key);
-}
-
-/**
- * The integration's doors (one per device), sorted by name.
- * @param {Record<string, RegistryEntity>} entities
- * @param {Record<string, RegistryDevice>} devices
- * @returns {Door[]}
- */
-export function findDoors(entities, devices) {
-  /** @type {Map<string, Door>} */
-  const doors = new Map();
-  for (const entity of Object.values(entities)) {
-    const deviceId = entity.device_id;
-    const role = roleOf(entity);
-    if (entity.platform !== PLATFORM || !deviceId || !role) continue;
-    let door = doors.get(deviceId);
-    if (!door) {
-      const device = devices[deviceId];
-      door = {
-        deviceId,
-        entryId: device?.primary_config_entry ?? device?.config_entries?.[0] ?? null,
-        name: device?.name_by_user || device?.name || deviceId,
-        entities: {},
-      };
-      doors.set(deviceId, door);
-    }
-    door.entities[role] ??= entity.entity_id;
-  }
-  return [...doors.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-}
 
 /**
  * The doors a card shows: the given devices in their order, else the first ones; at most MAX_DOORS.
@@ -233,24 +171,6 @@ export function doorView(door, states, admin = false) {
     moreInfo: door.entities.cover ?? door.entities.position ?? null,
     pairEntry: admin && door.entities.cover === undefined ? door.entryId : null,
   };
-}
-
-/** @typedef {typeof TEXTS.en} Texts */
-
-/**
- * @param {string | undefined} language
- * @returns {Texts}
- */
-export function texts(language) {
-  return language?.split("-", 1)[0] === "de" ? TEXTS.de : TEXTS.en;
-}
-
-/**
- * @param {string} text
- * @returns {string}
- */
-export function escapeHtml(text) {
-  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
 /**

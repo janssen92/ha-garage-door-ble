@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -148,3 +149,44 @@ async def test_only_admins_see_the_blueprint(
     response = await client.receive_json()
     assert response["success"] is False
     assert response["error"]["code"] == "unauthorized"
+
+
+async def test_a_restored_blueprint_reloads_the_automations(hass: HomeAssistant, hass_storage: dict[str, Any]) -> None:
+    """Automations loaded while it was missing stay broken until a reload."""
+    hass.config.components.add("automation")
+    reload = async_mock_service(hass, "automation", "reload")
+    hass_storage[STORAGE_KEY] = {"version": 1, "key": STORAGE_KEY, "data": {"sha256": sha(OURS)}}
+    await _setup(hass)
+    assert installed_path(hass).read_bytes() == OURS
+    assert len(reload) == 1
+
+
+@pytest.fixture
+def read_only_blueprint(hass: HomeAssistant, hass_storage: dict[str, Any]) -> Iterator[Path]:
+    """An older version of ours in a folder Home Assistant may not write to."""
+    path = installed_path(hass)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(OLD)
+    hass_storage[STORAGE_KEY] = {"version": 1, "key": STORAGE_KEY, "data": {"sha256": sha(OLD)}}
+    path.parent.chmod(0o555)
+    yield path
+    path.parent.chmod(0o755)
+
+
+async def test_an_unwritable_blueprint_folder_does_not_stop_the_doors(
+    hass: HomeAssistant, hass_storage: dict[str, Any], read_only_blueprint: Path
+) -> None:
+    await _setup(hass)
+    assert await hass.async_add_executor_job(read_only_blueprint.read_bytes) == OLD  # replaced as a whole or not at all
+    assert hass_storage[STORAGE_KEY]["data"] == {"sha256": sha(OLD)}
+
+
+async def test_the_card_hears_when_installing_fails(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, read_only_blueprint: Path
+) -> None:
+    await _setup(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": f"{DOMAIN}/blueprint", "install": True})
+    response = await client.receive_json()
+    assert response["success"] is False
+    assert await hass.async_add_executor_job(read_only_blueprint.read_bytes) == OLD

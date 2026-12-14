@@ -18,6 +18,7 @@ from homeassistant.components.websocket_api.connection import ActiveConnection
 from homeassistant.components.websocket_api.decorators import async_response, require_admin, websocket_command
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
+from homeassistant.util.file import write_utf8_file_atomic
 
 from .const import DOMAIN
 
@@ -69,8 +70,9 @@ def _read(path: Path) -> bytes | None:
 
 
 def _write(path: Path, data: bytes) -> None:
+    """All or nothing: a half-written file would look like the user's change and be kept for good."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
+    write_utf8_file_atomic(str(path), data, mode="wb")
 
 
 async def async_install_blueprint(hass: HomeAssistant) -> BlueprintStatus:
@@ -88,11 +90,9 @@ async def async_install_blueprint(hass: HomeAssistant) -> BlueprintStatus:
         await hass.async_add_executor_job(_write, path, bundled)
         _LOGGER.info("Blueprint installed: %s", path)
     await store.async_save({"sha256": sha256(bundled)})
-    if action is BlueprintAction.WRITE and current is not None and "automation" in hass.config.components:
-        # Automations from the blueprint would keep the old version until the next restart.
-        from homeassistant.components.automation.helpers import async_get_blueprints
-
-        await async_get_blueprints(hass).async_reset_cache()
+    if action is BlueprintAction.WRITE and "automation" in hass.config.components:
+        # Automations from the blueprint would keep the old version, or stay broken while it was missing, until the
+        # next restart. The reload also empties the blueprint cache.
         await hass.services.async_call("automation", "reload")
     return "current"
 
@@ -108,7 +108,7 @@ def async_register_blueprint_command(hass: HomeAssistant) -> None:
 async def ws_blueprint(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
     """The blueprint's status for the card; with `install` it is (re)installed first, as on setup."""
     if msg.get("install"):
-        status = await async_install_blueprint(hass)
+        status = await async_install_blueprint(hass)  # a failure goes back to the card as an error
     else:
         bundled = await hass.async_add_executor_job(BUNDLED.read_bytes)
         status = blueprint_status(await hass.async_add_executor_job(_read, installed_path(hass)), bundled)

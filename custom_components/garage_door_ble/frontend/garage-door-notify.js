@@ -9,7 +9,7 @@
  * As in the door card, everything that decides is a pure function; the element at the end is thin glue.
  */
 
-import { PLATFORM, STRATEGY_TYPE, escapeHtml, findDoors, texts } from "./garage-door-ble-card.js";
+import { PLATFORM, STRATEGY_TYPE, escapeHtml, findDoors, texts } from "./garage-door-common.js";
 
 export const NOTIFY_CARD_TYPE = "garage-door-ble-notify-card";
 /** The id of the automation the card writes; the automation editor's URL uses it too. */
@@ -27,17 +27,18 @@ const TEXT_INPUTS = ["text_hint", "text_warning", "text_alarm", "text_closed", "
  * @typedef {{ doors: string[], mobile_devices: string[], telegram_chat: string } & Partial<Record<TextInput, string>>} NotifyInput
  */
 
-/** @typedef {import("./garage-door-ble-card.js").Texts["notify"]} NotifyTexts */
+/** @typedef {import("./garage-door-common.js").Texts["notify"]} NotifyTexts */
 /** @typedef {import("./garage-door-ble-card.js").EntityState} EntityState */
 /** @typedef {"current" | "missing" | "modified"} BlueprintStatus */
 
 /**
  * What the card found out about the setup; `undefined` while loading, `null` when it cannot be known (no admin,
- * failed request).
+ * failed request). `config`: the automation's configuration, `null` when there is none yet, `"failed"` when reading
+ * it failed: then nothing may be saved, it would overwrite the automation with the defaults.
  * @typedef {{
  *   blueprint: BlueprintStatus | null | undefined,
  *   dashboard: boolean | null | undefined,
- *   config: Record<string, unknown> | null | undefined,
+ *   config: Record<string, unknown> | null | undefined | "failed",
  * }} Setup
  */
 
@@ -133,6 +134,17 @@ export function automationOf(states) {
     return { entityId, on: state.state === "on", lastTriggered: Number.isNaN(time) ? null : time };
   }
   return null;
+}
+
+/**
+ * The automation's configuration from the config API's answer: only a 404 means there is none yet.
+ * (Home Assistant's `callApi` rejects with `{ status_code }`.)
+ * @param {PromiseSettledResult<unknown>} result
+ * @returns {Record<string, unknown> | null | "failed"}
+ */
+export function automationResult(result) {
+  if (result.status === "fulfilled") return record(result.value) ?? "failed";
+  return record(result.reason)?.["status_code"] === 404 ? null : "failed";
 }
 
 /**
@@ -248,18 +260,24 @@ export function renderNotify(model) {
     row(t.dashboard, dashboard, setup.dashboard === false ? "dashboard" : null),
   ].join("");
   const loading = setup.config === undefined;
+  const failed = setup.config === "failed";
   const exists = Boolean(model.automation || setup.config);
-  const save = `<button class="primary" data-save${busy || loading || model.problem || setup.blueprint === "missing" ? " disabled" : ""}>${
+  const blocked = busy || loading || failed || model.problem || setup.blueprint === "missing";
+  const save = `<button class="primary" data-save${blocked ? " disabled" : ""}>${
     exists ? t.save : t.setUp
   }</button>`;
   const editor = exists ? `<a href="/config/automation/edit/${AUTOMATION_ID}">${t.openEditor}</a>` : "";
-  const problem = model.problem ? `<div class="problem">${t.problem[model.problem]}</div>` : "";
+  const problem = failed
+    ? `<div class="problem">${t.readFailed}</div>`
+    : model.problem
+      ? `<div class="problem">${t.problem[model.problem]}</div>`
+      : "";
   const message = model.message ? `<div class="message">${escapeHtml(model.message)}</div>` : "";
   return {
     status,
     setup: `<div class="setup"><h3>${t.setup}</h3>${rows}</div>`,
     actions: `${problem}<div class="actions">${editor}${save}</div>${message}`,
-    showForm: !loading,
+    showForm: !loading && !failed,
   };
 }
 
@@ -361,10 +379,10 @@ export function defineNotify() {
       this._setup = {
         blueprint: status === "current" || status === "missing" || status === "modified" ? status : null,
         dashboard: dashboard.status === "fulfilled" ? dashboard.value : null,
-        // A rejected GET is a 404 when there is no automation yet.
-        config: config.status === "fulfilled" ? record(config.value) : null,
+        config: automationResult(config),
       };
-      this._input ??= inputsOf(this._setup.config, this._doors());
+      // Not from defaults after a failed read: the next load must still get the saved values.
+      if (this._setup.config !== "failed") this._input ??= inputsOf(this._setup.config, this._doors());
       this._loading = false;
       this._render();
     }
@@ -420,7 +438,9 @@ export function defineNotify() {
       const hass = /** @type {NotifyHass} */ (this._hass);
       const input = this._input;
       if (!input) return;
-      const config = automationConfig(input, this._t, this._setup.config ?? null);
+      const current = this._setup.config;
+      if (current === "failed" || current === undefined) return;
+      const config = automationConfig(input, this._t, current);
       void this._run(() => hass.callApi("POST", `config/automation/config/${AUTOMATION_ID}`, config), this._t.saved);
     }
 

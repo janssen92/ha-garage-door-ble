@@ -11,6 +11,9 @@
     ha-card { display: block; background: var(--card-background-color); border-radius: 12px; }
     #slot { max-width: 1200px; margin: 0 auto; }
   </style>
+  <!-- As Home Assistant loads it (card.py): with a version query, so a second, unversioned instance comes from the
+       harness's own import. -->
+  <script type="module" src="../../custom_components/garage_door_ble/frontend/garage-door-ble-card.js?v=e2e"></script>
   <script type="module" src="harness.js"></script>
 </head>
 <body><div id="slot"></div></body>
