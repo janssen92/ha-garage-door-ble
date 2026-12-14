@@ -26,6 +26,33 @@ from custom_components.garage_door_ble.const import (
     MANUFACTURER_ID,
 )
 
+EVIDENCE_MARKERS = ("observed", "decided", "assumed")
+# The door's behaviour: each test says where its expectation comes from (AGENTS.md).
+EVIDENCE_REQUIRED = ("test_door.py", "test_init.py")
+
+
+def evidence_problems(items: list[pytest.Item]) -> list[str]:
+    """Tests in EVIDENCE_REQUIRED without exactly one evidence marker with a non-empty source."""
+    problems = []
+    for item in items:
+        if item.path.name not in EVIDENCE_REQUIRED:
+            continue
+        markers = [m for m in item.iter_markers() if m.name in EVIDENCE_MARKERS]
+        if len(markers) != 1 or not (markers[0].args and str(markers[0].args[0]).strip()):
+            problems.append(item.nodeid)
+    return problems
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    if problems := evidence_problems(items):
+        raise pytest.UsageError(
+            "Each of these tests needs exactly one of "
+            + ", ".join(EVIDENCE_MARKERS)
+            + "('<source>'), see AGENTS.md:\n  "
+            + "\n  ".join(problems)
+        )
+
+
 ADDRESS = "AA:BB:CC:DD:EE:01"
 OTHER_ADDRESS = "AA:BB:CC:DD:EE:FF"
 THIRD_ADDRESS = "AA:BB:CC:DD:EE:03"
