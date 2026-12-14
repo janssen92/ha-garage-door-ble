@@ -35,8 +35,10 @@ Nach dem Koppeln (QR-Code des Antriebs, direkt im Einrichtungsdialog):
 - Lüftungsstellung, Licht
 - Betriebsstunden, Torzyklen, letztes Ereignis
 
-Benachrichtigungen kommen aus einem Blueprint: [`tor_offen.yaml`](blueprints/automation/garage_door_ble/tor_offen.yaml)
-(HA-App und/oder Telegram, mit den Knöpfen „Quittieren“ und, wenn gekoppelt, „Schließen“ mit Rückmeldung).
+Benachrichtigungen kommen aus einem Blueprint: [`tor_offen.yaml`](custom_components/garage_door_ble/blueprints/tor_offen.yaml)
+(HA-App und/oder Telegram, mit den Knöpfen „Quittieren“ und, wenn gekoppelt, „Schließen“ mit Rückmeldung). Die
+Integration legt ihn selbst unter `blueprints/automation/garage_door_ble/` ab und aktualisiert ihn mit neuen Versionen,
+solange du ihn nicht geändert hast. Die Benachrichtigungs-Karte richtet die Automation daraus ein, ohne YAML.
 
 ## Karte und Dashboard
 

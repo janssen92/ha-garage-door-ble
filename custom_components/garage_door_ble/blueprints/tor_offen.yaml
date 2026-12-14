@@ -6,7 +6,7 @@ blueprint:
     (Warnung nach, Alarm nach, Wiederholung, Lüften bis). Die Meldung hat die Knöpfe
     „Quittieren“ und, bei gekoppeltem Tor, „Schließen“. Ist das Tor zu, verschwindet sie.
   domain: automation
-  source_url: https://github.com/janssen92/ha-garage-door-ble/blob/main/blueprints/automation/garage_door_ble/tor_offen.yaml
+  source_url: https://github.com/janssen92/ha-garage-door-ble/blob/main/custom_components/garage_door_ble/blueprints/tor_offen.yaml
   input:
     doors:
       name: Tore

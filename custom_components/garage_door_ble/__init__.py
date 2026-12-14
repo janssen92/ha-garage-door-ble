@@ -12,6 +12,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.typing import ConfigType
 
+from .blueprint import async_install_blueprint
 from .card import async_register_card
 from .cleanup import async_remove_leftovers
 from .const import (
@@ -59,6 +60,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await async_register_card(hass)
+    await async_install_blueprint(hass)
     return True
 
 

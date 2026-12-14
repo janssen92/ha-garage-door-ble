@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Iterator
+from pathlib import Path
 from typing import TypedDict, Unpack
 from unittest.mock import AsyncMock, patch
 
@@ -123,6 +124,13 @@ def state_of(hass: HomeAssistant, entity_id: str) -> State:
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations: None, mock_bluetooth: None) -> None:
     """Load the integration from custom_components with Bluetooth mocked out."""
+
+
+@pytest.fixture(autouse=True)
+def config_dir(hass: HomeAssistant, tmp_path: Path) -> Path:
+    """A config dir of the test's own: setup writes the blueprint into it."""
+    hass.config.config_dir = str(tmp_path)
+    return tmp_path
 
 
 @pytest.fixture(autouse=True)

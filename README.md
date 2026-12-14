@@ -38,8 +38,10 @@ After pairing (QR code of the drive, directly in the setup dialog):
 - Ventilation position, light
 - Operating hours, door cycles, last event
 
-Notifications come from a blueprint: [`tor_offen.yaml`](blueprints/automation/garage_door_ble/tor_offen.yaml)
-(HA companion app and/or Telegram, with "acknowledge" and, if paired, "close" buttons and feedback).
+Notifications come from a blueprint: [`tor_offen.yaml`](custom_components/garage_door_ble/blueprints/tor_offen.yaml)
+(HA companion app and/or Telegram, with "acknowledge" and, if paired, "close" buttons and feedback). The integration
+puts it into `blueprints/automation/garage_door_ble/` itself and updates it with new versions, unless you changed it.
+The notification card sets up the automation from it, without YAML.
 
 ## Card and dashboard
 
