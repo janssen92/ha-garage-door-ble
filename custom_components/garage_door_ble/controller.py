@@ -12,6 +12,7 @@ they do not start while a command's run may be starting.
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import statistics
 import time
@@ -212,8 +213,9 @@ async def _async_exchange[T](
                 client = await establish_connection(BleakClientWithServiceCache, ble_device, name, max_attempts=3)
             except BleakError as exc:
                 raise DriveUnreachable(str(exc) or type(exc).__name__) from exc
-            transport = BleakTransport.from_client(client, on_log=_LOGGER.debug)
-            async with DriveClient(transport, on_log=_LOGGER.debug) as drive:
+            log = functools.partial(_LOGGER.debug, "%s: %s", name)
+            transport = BleakTransport.from_client(client, on_log=log)
+            async with DriveClient(transport, on_log=log) as drive:
                 await drive.wait_for_any_notification(timeout=10.0)
                 exchanging = True
                 return await exchange(drive)

@@ -14,6 +14,11 @@ Other drives with BlueSecur may differ — reports welcome.
   scanner (Home Assistant's default for proxies) sees only the short one from a resting drive; the long one needs an
   active scan - **also during a run**: passively, a run shows only as two status packets, "moving" at the start and
   "idle" at the end, without a single position in between. A full run took 18 s up and 22 s down.
+- **An idle status packet can come in the middle of a run**, between its positions, which go on right after. Only
+  a position that stops changing ends a run.
+- **No new status packet after a stop**: after a stop by channel 1 the drive sent no "resting" status packet for many
+  seconds (it may equal the one before the run, and Bluetooth reports a repeated packet only once).
+- With an active scan positions come several times a second, about 1-4 % apart, sometimes out of order (15 → 8 → 9).
 - Also advertised: whether an admin is paired, and two bits of unclear meaning: 0x10 (named protection in the
   app) and 0x20 (named "admins can be taught"). 0x20 was read as "pairing window open", but all paired drives here
   send it permanently, also one that refused a pairing until its Bluetooth reset. The integration does not use it;
@@ -38,6 +43,9 @@ There are no channels above 6 in the protocol; the library refuses them.
 - An impulse within the first ~2 s after "Close" was once swallowed (start-up phase).
 - A run takes over the light: it switches off after the afterglow time (menu 26, e.g. 60 s), whatever it was before.
 - A command over the Bluetooth proxy takes 2–4 s (connection set-up); the run starts right after.
+- **A stop that got no acknowledgement, the door ran on**: the drive dropped the connection right after the impulse
+  (it had just been connected for reading the operating data), and the door ran on to its end. While connected, the
+  drive does not advertise: no positions come for that time.
 
 ## Pairing
 

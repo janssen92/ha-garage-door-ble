@@ -91,6 +91,11 @@ class OperatingDataCoordinator(DataUpdateCoordinator[OperatingData]):
         self._read_at = 0.0  # time.monotonic() of the last successful read
 
     async def _async_update_data(self) -> OperatingData:
+        if self._may_run():  # also the hourly read: its connection may make the drive drop a stop
+            self._read_later(OPERATING_DATA_AFTER_RUN)
+            if self.data is not None and time.monotonic() - self._read_at < OPERATING_DATA_MAX_AGE:
+                return self.data
+            raise UpdateFailed("the door may be running")
         retrying, self._retrying = self._retrying, False
         try:
             service, log = await self._controller.async_read_operating_data()
@@ -120,13 +125,21 @@ class OperatingDataCoordinator(DataUpdateCoordinator[OperatingData]):
 
     @callback
     def _async_on_advertisement(self) -> None:
-        moving = bool(self._advertisement.moving)
+        moving = self._may_run()
         if moving:
             self._cancel_timer()  # the run goes on: read once it is over
         elif self._was_moving:
             self._retrying = False
             self._read_later(OPERATING_DATA_AFTER_RUN)
         self._was_moving = moving
+
+    def _may_run(self) -> bool:
+        """The door runs, or it is unclear while its position is known: a "resting"
+        status packet came amid a run's positions (seen live). A read's connection
+        then made the drive drop a stop. (Nothing known at all, e.g. after a
+        restart: no reason to wait.)"""
+        moving = self._advertisement.moving
+        return moving is True or (moving is None and self._advertisement.position is not None)
 
     def _read_later(self, delay: float) -> None:
         self._cancel_timer()
@@ -135,6 +148,9 @@ class OperatingDataCoordinator(DataUpdateCoordinator[OperatingData]):
     @callback
     def _async_read_now(self, _now: datetime) -> None:
         self._cancel_after_run = None
+        if self._may_run():  # a new run, or it may be one: not now
+            self._read_later(OPERATING_DATA_AFTER_RUN)
+            return
         self.entry.async_create_background_task(self.hass, self.async_refresh(), f"{self.name} extra read")
 
     def _cancel_timer(self) -> None:
