@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HassJob, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -143,7 +143,9 @@ class OperatingDataCoordinator(DataUpdateCoordinator[OperatingData]):
 
     def _read_later(self, delay: float) -> None:
         self._cancel_timer()
-        self._cancel_after_run = async_call_later(self.hass, delay, self._async_read_now)
+        # Not past a shutdown: nothing to read then.
+        job = HassJob(self._async_read_now, "operating data extra read", cancel_on_shutdown=True)
+        self._cancel_after_run = async_call_later(self.hass, delay, job)
 
     @callback
     def _async_read_now(self, _now: datetime) -> None:
