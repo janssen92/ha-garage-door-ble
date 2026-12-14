@@ -129,7 +129,7 @@ export function automationOf(states) {
   for (const [entityId, state] of Object.entries(states)) {
     if (!entityId.startsWith("automation.") || state.attributes["id"] !== AUTOMATION_ID) continue;
     const last = state.attributes["last_triggered"];
-    const time = typeof last === "string" ? Date.parse(last) : NaN;
+    const time = typeof last === "string" ? Date.parse(last) : Number.NaN;
     return { entityId, on: state.state === "on", lastTriggered: Number.isNaN(time) ? null : time };
   }
   return null;
@@ -327,7 +327,7 @@ export function defineNotify() {
     set hass(hass) {
       const first = !this._hass;
       this._hass = hass;
-      if (first && hass.user?.is_admin) this._load();
+      if (first && hass.user?.is_admin) void this._load();
       this._render();
     }
 
@@ -402,10 +402,10 @@ export function defineNotify() {
       const hass = /** @type {NotifyHass} */ (this._hass);
       const t = this._t;
       if (what === "blueprint") {
-        this._run(() => hass.callWS({ type: `${PLATFORM}/blueprint`, install: true }), t.created);
+        void this._run(() => hass.callWS({ type: `${PLATFORM}/blueprint`, install: true }), t.created);
         return;
       }
-      this._run(async () => {
+      void this._run(async () => {
         const list = /** @type {{ url_path: string }[]} */ (await hass.callWS({ type: "lovelace/dashboards/list" }));
         const [create, save] = newDashboard(
           list.map((d) => d.url_path),
@@ -421,7 +421,7 @@ export function defineNotify() {
       const input = this._input;
       if (!input) return;
       const config = automationConfig(input, this._t, this._setup.config ?? null);
-      this._run(() => hass.callApi("POST", `config/automation/config/${AUTOMATION_ID}`, config), this._t.saved);
+      void this._run(() => hass.callApi("POST", `config/automation/config/${AUTOMATION_ID}`, config), this._t.saved);
     }
 
     _render() {
