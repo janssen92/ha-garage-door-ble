@@ -67,7 +67,7 @@ alle betroffenen Tore auf einmal. Ein noch nicht gekoppeltes Tor zeigt nur seine
 Installation die Seite einmal neu laden (Companion-App: in deren Einstellungen den Frontend-Cache zurücksetzen).
 
 Ein ganzes Dashboard aus den Geräten der Integration: ein Tab mit der Karte (bzw. den Karten) und einem Logbuch der
-Tor-Ereignisse, ein Tab mit Alarm-Einstellungen und Betriebsdaten je Tor.
+Tor-Ereignisse, ein Tab mit den Benachrichtigungen, Alarm-Einstellungen und Betriebsdaten je Tor.
 *Einstellungen → Dashboards → Dashboard hinzufügen → Neues Dashboard von Grund auf*, dann im Rohkonfigurationseditor:
 
 ```yaml
@@ -81,6 +81,11 @@ strategy:
 Das Aussehen einer Karte stellt man in ihrem Editor (oder YAML) ein. Beim erzeugten Dashboard stattdessen im Editor
 des Dashboards: Seine Karten entstehen daraus neu und lassen sich nicht einzeln bearbeiten (außer man übernimmt die
 Kontrolle, dann wird das Dashboard eine feste Kopie).
+
+Benachrichtigungen ohne YAML: die Karte `custom:garage-door-ble-notify-card` (im Dashboard oben im Tab Einstellungen).
+Alle sehen, ob die Benachrichtigungen an sind. Admins sehen dazu, ob Blueprint und Garage-Dashboard da sind, legen
+Fehlendes mit einem Klick an und stellen ein, wer gemeldet bekommt (Tore, Handys mit der HA-App, Telegram-Chat,
+Texte). Gespeichert wird eine normale Automation aus dem Blueprint, sie bleibt im Automationseditor bearbeitbar.
 
 ## Privatsphäre
 

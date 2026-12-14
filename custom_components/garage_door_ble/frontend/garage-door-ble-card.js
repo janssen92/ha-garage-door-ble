@@ -19,6 +19,7 @@ import {
   rowWidth,
 } from "./garage-door-art.js";
 import { openPairing } from "./garage-door-pairing.js";
+import { NOTIFY_CARD_TYPE, defineNotify } from "./garage-door-notify.js";
 import { TEXTS } from "./garage-door-texts.js";
 
 export const PLATFORM = "garage_door_ble";
@@ -33,7 +34,7 @@ export const NARROW = 520;
  * What an entity of the integration is for. `cover` and `light` by domain, the rest by translation key.
  * @typedef {"cover" | "light" | "position" | "moving" | "open_level" | "acknowledge_alarm" | "ventilation"
  *   | "warning_after" | "alarm_after" | "repeat" | "ventilation_max" | "ventilation_hint"
- *   | "operating_hours" | "cycles" | "last_event"} Role
+ *   | "operating_hours" | "cycles" | "last_event" | "open_alarm"} Role
  */
 
 /** @type {readonly Role[]} */
@@ -51,6 +52,7 @@ const KEYED_ROLES = [
   "operating_hours",
   "cycles",
   "last_event",
+  "open_alarm",
 ];
 
 /** @type {readonly Role[]} */
@@ -748,7 +750,7 @@ export function configForm(t, { devices = true } = {}) {
 
 /**
  * The dashboard the strategy builds: a tab with the card(s) and a logbook of the doors' events, and a tab
- * with the alarm settings and operating data per door.
+ * with the notifications, the alarm settings and operating data per door.
  * @param {Door[]} doors
  * @param {Texts} t
  * @param {Record<string, EntityState>} [states] for row names without the door's name
@@ -759,7 +761,7 @@ export function dashboardConfig(doors, t, states = {}, options = {}) {
   /** @type {Record<string, unknown>[]} */
   const main = [];
   /** @type {Record<string, unknown>[]} */
-  const settings = [];
+  const settings = doors.length ? [{ type: `custom:${NOTIFY_CARD_TYPE}` }] : [];
   if (!doors.length) main.push({ type: "markdown", content: t.noDoors });
   for (let start = 0; start < doors.length; start += MAX_DOORS) {
     const devices = doors.slice(start, start + MAX_DOORS).map((door) => door.deviceId);
@@ -1072,6 +1074,7 @@ function defineElements() {
       documentationURL: "https://github.com/janssen92/ha-garage-door-ble",
     });
   }
+  defineNotify();
 }
 
 if (typeof customElements !== "undefined") defineElements();

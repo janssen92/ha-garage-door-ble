@@ -9,6 +9,12 @@ interface MountOptions {
   unpaired?: number[];
   /** The page runs in the companion app with its QR scanner. */
   app?: boolean;
+  /** Notification card: the saved automation (none: the API answers 404). */
+  automation?: Record<string, unknown>;
+  /** Notification card: what the integration says about its blueprint (default "current"). */
+  blueprint?: "current" | "missing" | "modified";
+  /** Notification card: URL paths of the storage dashboards; "garage-doors" is the strategy's. */
+  dashboards?: string[];
 }
 
 interface Window {
@@ -17,7 +23,9 @@ interface Window {
   api: { method: string; path: string; data: Record<string, unknown> | null }[];
   answers: unknown[];
   app: Record<string, unknown>[];
+  ws: Record<string, unknown>[];
   externalBus?: ((message: unknown) => void) | undefined;
   mount(n: number, config?: Record<string, unknown>, states?: Record<string, EntityState>, options?: MountOptions): void;
+  mountNotify(n: number, states?: Record<string, EntityState>, options?: MountOptions): void;
   update(states: Record<string, EntityState>): void;
 }
