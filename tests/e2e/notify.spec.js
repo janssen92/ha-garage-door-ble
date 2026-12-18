@@ -1,5 +1,5 @@
 // @ts-check
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures.js";
 
 /**
  * @param {import("@playwright/test").Page} page
@@ -179,4 +179,14 @@ test("an untouched form shows what was saved elsewhere; an edited one keeps the 
     },
   ]);
   expect(errors).toEqual([]);
+});
+
+test("the card tells Home Assistant its size and its stub", async ({ page }) => {
+  await mount(page);
+  const hooks = await page.evaluate(() => {
+    const card = /** @type {HTMLElement & { getCardSize(): number }} */ (document.querySelector("garage-door-ble-notify-card"));
+    const Card = /** @type {{ getStubConfig(): unknown }} */ (/** @type {unknown} */ (customElements.get("garage-door-ble-notify-card")));
+    return { size: card.getCardSize(), stub: Card.getStubConfig() };
+  });
+  expect(hooks).toEqual({ size: 6, stub: {} });
 });

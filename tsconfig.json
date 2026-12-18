@@ -19,6 +19,7 @@
     "tests/frontend/*.js",
     "tests/e2e/*.js",
     "tests/e2e/*.d.ts",
-    "playwright.config.js"
+    "playwright.config.js",
+    "scripts/*.js"
   ]
 }

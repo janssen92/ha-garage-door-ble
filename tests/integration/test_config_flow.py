@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import logging
 from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -19,12 +21,14 @@ from lib.qr_texts import SERIAL_V2, SERIAL_V3
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from sim_drive import SimDrive
 
+from custom_components.garage_door_ble import config_flow as config_flow_module
 from custom_components.garage_door_ble.config_flow import CONF_QR_TEXT
 from custom_components.garage_door_ble.const import (
     CONF_QR_PREFIX,
     CONF_ROOT_ID,
     CONF_ROOT_KEY,
     DOMAIN,
+    MANUFACTURER_ID,
 )
 from custom_components.garage_door_ble.drive_lib import ChallengeMissing
 from custom_components.garage_door_ble.drive_lib import client as client_module
@@ -119,6 +123,11 @@ async def _enter(hass: HomeAssistant, flow_id: str, qr_text: str) -> ConfigFlowR
 
 
 # -- finding the drive ---------------------------------------------------------
+
+
+def test_home_assistant_wakes_the_flow_for_the_drives_advertisement() -> None:
+    manifest = json.loads((Path(config_flow_module.__file__).parent / "manifest.json").read_text())
+    assert [matcher["manufacturer_id"] for matcher in manifest["bluetooth"]] == [MANUFACTURER_ID]
 
 
 async def test_discovery_sensors_only(hass: HomeAssistant) -> None:

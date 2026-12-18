@@ -53,6 +53,9 @@ jobs:
       - name: Playwright
         run: npm run e2e
 
+      - name: Every line of the elements ran in the browser
+        run: npm run e2e:coverage
+
       - name: Upload screenshots
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

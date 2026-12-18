@@ -46,6 +46,7 @@ win.calls = [];
 win.events = [];
 win.api = [];
 win.answers = [];
+win.starts = [];
 win.app = [];
 win.ws = [];
 
@@ -66,8 +67,9 @@ let home;
 let options = {};
 
 /**
- * A fake Home Assistant: services and API calls are recorded; the pairing flow answers with `window.answers`,
- * else it pairs. With `app`, the companion app's messages are recorded in `window.app`.
+ * A fake Home Assistant: services and API calls are recorded; the pairing flow starts with `window.starts`,
+ * else a form, and answers with `window.answers`, else it pairs; `{ fail: message }` there rejects.
+ * With `app`, the companion app's messages are recorded in `window.app`.
  * @param {Home} value
  * @returns {Hass}
  */
@@ -90,8 +92,12 @@ const hass = (value) => ({
       return options.automation;
     }
     if (method === "DELETE") return null;
-    if (path === "config/config_entries/flow") return { type: "form", step_id: "pair", flow_id: "f1", errors: null };
-    return win.answers.shift() ?? { type: "abort", reason: "paired" };
+    const answer =
+      path === "config/config_entries/flow"
+        ? (win.starts.shift() ?? { type: "form", step_id: "pair", flow_id: "f1", errors: null })
+        : (win.answers.shift() ?? { type: "abort", reason: "paired" });
+    if (typeof answer === "object" && answer !== null && "fail" in answer) throw new Error(String(answer.fail));
+    return answer;
   },
   callWS: async (message) => {
     win.ws.push(message);
@@ -157,6 +163,7 @@ function update(states) {
 
 win.mount = mount;
 win.mountNotify = mountNotify;
+win.fakeHass = () => hass(home);
 win.update = update;
 win.saveElsewhere = (automation) => {
   options = { ...options, automation };

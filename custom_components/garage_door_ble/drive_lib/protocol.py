@@ -296,6 +296,12 @@ class NotificationReassembler:
         return results
 
 
+@dataclass(frozen=True)
+class RootKeyAnswer:
+    root_id: int
+    wire: bytes
+
+
 @dataclass
 class ParsedSignedNotification:
     """A decoded notification of the Signed sub-protocol (io_id=1).
@@ -309,8 +315,7 @@ class ParsedSignedNotification:
     challenge: bytes
     notif_type: int
     payload: bytes
-    root_id: int | None = None
-    root_key_wire: bytes | None = None
+    root_key: RootKeyAnswer | None = None
     properties: list[tuple[int, int]] | None = None
     log_entry: tuple[int, int, bytes] | None = None
     service_data: list[tuple[int, int]] | None = None
@@ -322,15 +327,13 @@ class ParsedSignedNotification:
         challenge = payload[0:8]
         notif_type = struct.unpack_from("<H", payload, 8)[0]
         rest = payload[12:]
-        root_id = None
-        root_key_wire = None
+        root_key = None
         properties = None
         log_entry = None
         service_data = None
         if notif_type == NOTIF_ROOT_KEY:
             _require(rest, 2 + SIZE_ROOT_KEY, "ROOT_KEY")
-            root_id = struct.unpack_from("<H", rest, 0)[0]
-            root_key_wire = rest[2 : 2 + SIZE_ROOT_KEY]
+            root_key = RootKeyAnswer(struct.unpack_from("<H", rest, 0)[0], rest[2 : 2 + SIZE_ROOT_KEY])
         elif notif_type in (NOTIF_PROPERTIES_LIST, NOTIF_PROPERTIES_LIST_END):
             properties = parse_properties_list_payload(rest)
         elif notif_type in (NOTIF_LOG, NOTIF_LOG_END):
@@ -341,8 +344,7 @@ class ParsedSignedNotification:
             challenge=challenge,
             notif_type=notif_type,
             payload=rest,
-            root_id=root_id,
-            root_key_wire=root_key_wire,
+            root_key=root_key,
             properties=properties,
             log_entry=log_entry,
             service_data=service_data,

@@ -24,6 +24,7 @@ interface Window {
   events: string[];
   api: { method: string; path: string; data: Record<string, unknown> | null }[];
   answers: unknown[];
+  starts: unknown[];
   app: Record<string, unknown>[];
   ws: Record<string, unknown>[];
   externalBus?: ((message: unknown) => void) | undefined;
@@ -32,4 +33,8 @@ interface Window {
   update(states: Record<string, EntityState>): void;
   /** Notification card: the automation as another tab saved it. */
   saveElsewhere(automation: Record<string, unknown>): void;
+  fakeHass(): Hass;
+  /** What a test's fake camera saw. */
+  scan?: { formats?: string[]; constraints?: MediaStreamConstraints; detections: number };
+  BarcodeDetector?: unknown;
 }

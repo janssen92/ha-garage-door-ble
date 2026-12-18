@@ -292,7 +292,7 @@ export function errorText(error) {
   return typeof message === "string" && message ? message : String(error);
 }
 
-// The custom element: thin glue, checked in a browser by the Playwright tests (tests/e2e).
+// Needs a browser: scripts/e2e-coverage.js makes the Playwright tests run every line of it.
 /* node:coverage disable */
 const STYLE = `
   ha-card { display: block; padding: 16px; }

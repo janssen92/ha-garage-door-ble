@@ -28,13 +28,8 @@ from custom_components.garage_door_ble.const import (
 )
 from custom_components.garage_door_ble.controller import DriveBusy, DriveController, Sent
 from custom_components.garage_door_ble.drive_lib import Credentials, DriveClient, NoAcknowledgement
-from custom_components.garage_door_ble.operating_data import (
-    SERVICE_CYCLES,
-    SERVICE_OPERATING_HOURS,
-    LastEvent,
-    OperatingData,
-    operating_data,
-)
+from custom_components.garage_door_ble.drive_lib.device_log import SERVICE_COMPLETE_CYCLES, SERVICE_OPERATING_HOURS
+from custom_components.garage_door_ble.operating_data import LastEvent, OperatingData, operating_data
 
 from .conftest import ADDRESS, inject, long_packet, short_packet, state_of
 
@@ -52,7 +47,7 @@ PAIRED = (1, 50, bytes([7, 0]))
 
 
 def test_operating_data_takes_the_newest_log_entry() -> None:
-    data = operating_data({SERVICE_OPERATING_HOURS: 43, SERVICE_CYCLES: 12, 0: 99}, [IMPULSE, PAIRED])
+    data = operating_data({SERVICE_OPERATING_HOURS: 43, SERVICE_COMPLETE_CYCLES: 12, 0: 99}, [IMPULSE, PAIRED])
     assert data == OperatingData(
         operating_hours=43,
         cycles=12,
@@ -66,7 +61,7 @@ def test_operating_data_without_anything() -> None:
 
 def test_without_a_log_the_last_event_stays() -> None:
     previous = operating_data({}, [IMPULSE])
-    assert operating_data({SERVICE_CYCLES: 13}, None, previous) == OperatingData(None, 13, previous.last_event)
+    assert operating_data({SERVICE_COMPLETE_CYCLES: 13}, None, previous) == OperatingData(None, 13, previous.last_event)
     assert operating_data({}, None).last_event is None
 
 
@@ -79,7 +74,7 @@ def test_unknown_log_tag() -> None:
 
 @pytest.fixture
 def sim() -> SimDrive:
-    return SimDrive(service_data={SERVICE_OPERATING_HOURS: 43, SERVICE_CYCLES: 12}, log=[IMPULSE, PAIRED])
+    return SimDrive(service_data={SERVICE_OPERATING_HOURS: 43, SERVICE_COMPLETE_CYCLES: 12}, log=[IMPULSE, PAIRED])
 
 
 @pytest.fixture
@@ -99,7 +94,7 @@ def controller(hass: HomeAssistant, sim: SimDrive) -> Iterator[DriveController]:
 
 async def test_reads_counters_and_log_in_one_connection(controller: DriveController, sim: SimDrive) -> None:
     service, log = await controller.async_read_operating_data()
-    assert service == {SERVICE_OPERATING_HOURS: 43, SERVICE_CYCLES: 12}
+    assert service == {SERVICE_OPERATING_HOURS: 43, SERVICE_COMPLETE_CYCLES: 12}
     assert log == [IMPULSE, PAIRED]
     assert sim.connections == 1
     assert sim.rejected == []
@@ -110,7 +105,10 @@ async def test_counters_survive_a_failing_log(controller: DriveController) -> No
         raise NoAcknowledgement("reading the log")
 
     with patch.object(DriveClient, "read_log", no_log):
-        assert await controller.async_read_operating_data() == ({SERVICE_OPERATING_HOURS: 43, SERVICE_CYCLES: 12}, None)
+        assert await controller.async_read_operating_data() == (
+            {SERVICE_OPERATING_HOURS: 43, SERVICE_COMPLETE_CYCLES: 12},
+            None,
+        )
 
 
 async def test_a_command_cancels_a_background_read(controller: DriveController, sim: SimDrive) -> None:
@@ -135,7 +133,7 @@ async def test_a_dropped_read_is_tried_again(controller: DriveController, sim: S
     """Seen live: the drive drops a read now and then, the next one goes through."""
     sim.drop_reads = 1
     service, _log = await controller.async_read_operating_data()
-    assert service == {SERVICE_OPERATING_HOURS: 43, SERVICE_CYCLES: 12}
+    assert service == {SERVICE_OPERATING_HOURS: 43, SERVICE_COMPLETE_CYCLES: 12}
     assert sim.connections == 2
 
 
@@ -219,8 +217,8 @@ async def test_sensors_after_setup_and_after_a_run(
 ) -> None:
     read = AsyncMock(
         side_effect=[
-            ({SERVICE_OPERATING_HOURS: 43, SERVICE_CYCLES: 12}, [PAIRED]),
-            ({SERVICE_OPERATING_HOURS: 43, SERVICE_CYCLES: 13}, [IMPULSE, PAIRED]),
+            ({SERVICE_OPERATING_HOURS: 43, SERVICE_COMPLETE_CYCLES: 12}, [PAIRED]),
+            ({SERVICE_OPERATING_HOURS: 43, SERVICE_COMPLETE_CYCLES: 13}, [IMPULSE, PAIRED]),
         ]
     )
     with patch(READ, read), patch(PROPERTIES, AsyncMock(return_value={})):
@@ -292,7 +290,7 @@ async def test_busy_drive_keeps_the_values_and_tries_again_soon(
     hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer: FrozenDateTimeFactory
 ) -> None:
     """E.g. the afterglow is still read when the read after a run is due."""
-    read = AsyncMock(side_effect=[({SERVICE_CYCLES: 12}, []), BUSY, ({SERVICE_CYCLES: 13}, [])])
+    read = AsyncMock(side_effect=[({SERVICE_COMPLETE_CYCLES: 12}, []), BUSY, ({SERVICE_COMPLETE_CYCLES: 13}, [])])
     with patch(READ, read), patch(PROPERTIES, AsyncMock(return_value={})):
         await _setup(hass, entry_with_key)
         _run(hass, 10, end=100)
@@ -333,7 +331,7 @@ async def test_failed_reads_keep_the_last_values_for_a_while(
 ) -> None:
     """Seen live: the drive drops a read now and then. The values are not
     wrong, only older - until they are really old."""
-    read = AsyncMock(side_effect=[({SERVICE_CYCLES: 12}, [])] + [HomeAssistantError("dropped")] * 20)
+    read = AsyncMock(side_effect=[({SERVICE_COMPLETE_CYCLES: 12}, [])] + [HomeAssistantError("dropped")] * 20)
     with patch(READ, read):
         await _setup(hass, entry_with_key)
         assert state_of(hass, CYCLES).state == "12"
@@ -447,7 +445,7 @@ async def test_no_hourly_read_while_the_door_runs(
 async def test_a_deferred_read_does_not_revive_old_values(
     hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer: FrozenDateTimeFactory
 ) -> None:
-    read = AsyncMock(side_effect=[({SERVICE_CYCLES: 12}, [])] + [HomeAssistantError("dropped")] * 20)
+    read = AsyncMock(side_effect=[({SERVICE_COMPLETE_CYCLES: 12}, [])] + [HomeAssistantError("dropped")] * 20)
     with patch(READ, read), patch(PROPERTIES, AsyncMock(return_value={})):
         await _setup(hass, entry_with_key)
         await _later(hass, freezer, OPERATING_DATA_MAX_AGE + 60)

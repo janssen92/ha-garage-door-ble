@@ -237,6 +237,18 @@ async def test_register_keeps_a_root_key_followed_by_other_events() -> None:
     assert (await _register(respond)).root_id == 42
 
 
+async def test_register_waits_past_other_events_for_the_root_key() -> None:
+    async def respond(client: DriveClient, transport: FakeTransport) -> None:
+        await asyncio.sleep(0.02)
+        transport.notify(make_encrypted_ack_frame(p.ENCRYPTED_ACK_COMPLETE))
+        await asyncio.sleep(0.05)
+        transport.notify(make_signed_notification_frame(os.urandom(8), p.NOTIF_ENABLED, b""))
+        root = struct.pack("<H", 42) + os.urandom(32)
+        transport.notify(make_signed_notification_frame(os.urandom(8), p.NOTIF_ROOT_KEY, root))
+
+    assert (await _register(respond)).root_id == 42
+
+
 async def test_register_does_not_log_the_qr_prefix() -> None:
     lines: list[str] = []
     transport = FakeTransport()

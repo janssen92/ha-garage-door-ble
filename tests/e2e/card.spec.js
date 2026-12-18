@@ -1,5 +1,5 @@
 // @ts-check
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures.js";
 
 /** @typedef {import("../../custom_components/garage_door_ble/frontend/garage-door-ble-card.js").EntityState} EntityState */
 /** @typedef {Window["calls"][number]} Call */
@@ -311,6 +311,91 @@ test.describe("pairing", () => {
     expect(await page.evaluate(() => window.events.length)).toBe(3);
     expect((await page.evaluate(() => window.api)).length).toBe(2);
   });
+
+  test("a failed or refused start says why, and the next try starts a new flow", async ({ page }) => {
+    await mount(page, 1, {}, {}, { unpaired: [1] });
+    await page.evaluate(() => window.starts.push({ fail: "Keine Verbindung" }));
+    await page.locator("[data-pair]").click();
+    const dialog = page.locator("garage-door-ble-pairing");
+    const message = dialog.locator(".msg");
+    await expect(message).toHaveText("Keine Verbindung");
+    await expect(message).toHaveClass(/error/);
+
+    const input = dialog.locator("input");
+    /** @param {unknown} start @param {string} text */
+    const tryAgain = async (start, text) => {
+      await page.evaluate((start) => window.starts.push(start), start);
+      await input.fill(QR);
+      await input.press("Enter");
+      await expect(message).toHaveText(text);
+    };
+    await tryAgain({ type: "abort", reason: "already_in_progress" }, "already_in_progress");
+    await tryAgain({ fail: "Immer noch nicht" }, "Immer noch nicht");
+    await expect(input).toBeEnabled();
+    await tryAgain({ type: "form", step_id: "pair", flow_id: "f2", errors: null }, "Paired.");
+
+    const api = await page.evaluate(() => window.api);
+    expect(api.map((call) => call.path)).toEqual([
+      "config/config_entries/flow",
+      "config/config_entries/flow",
+      "config/config_entries/flow",
+      "config/config_entries/flow",
+      "config/config_entries/flow/f2",
+    ]);
+  });
+
+  test("without the app, the browser's camera reads the code", async ({ page }) => {
+    await page.addInitScript((qr) => {
+      const scan = { detections: 0 };
+      window.scan = scan;
+      window.BarcodeDetector = class {
+        /** @param {{ formats: string[] }} options */
+        constructor(options) {
+          window.scan = { ...(window.scan ?? scan), formats: options.formats };
+        }
+        async detect() {
+          const seen = { ...window.scan, detections: (window.scan?.detections ?? 0) + 1 };
+          window.scan = seen;
+          return seen.detections === 1 ? [] : [{ rawValue: qr }];
+        }
+      };
+      navigator.mediaDevices.getUserMedia = async (constraints) => {
+        window.scan = { ...(window.scan ?? scan), constraints: constraints ?? {} };
+        const canvas = document.createElement("canvas");
+        canvas.getContext("2d")?.fillRect(0, 0, 1, 1);
+        return canvas.captureStream();
+      };
+    }, QR);
+    await mount(page, 1, {}, {}, { unpaired: [1] });
+    await page.locator("[data-pair]").click();
+    const dialog = page.locator("garage-door-ble-pairing");
+    await dialog.locator("button.scan").click();
+    await expect(dialog.locator(".msg")).toHaveText("Paired.");
+    await expect(dialog.locator("video")).toBeHidden();
+    expect(await page.evaluate(() => window.scan)).toEqual({ formats: ["qr_code"], constraints: { video: { facingMode: "environment" } }, detections: 2 });
+    expect((await page.evaluate(() => window.api)).at(-1)).toEqual({
+      method: "POST",
+      path: "config/config_entries/flow/f1",
+      data: { qr_text: QR },
+    });
+  });
+
+  test("a refused camera leaves pasting", async ({ page }) => {
+    await page.addInitScript(() => {
+      window.BarcodeDetector = class {};
+      navigator.mediaDevices.getUserMedia = async () => {
+        throw new DOMException("denied", "NotAllowedError");
+      };
+    });
+    await mount(page, 1, {}, {}, { unpaired: [1] });
+    await page.locator("[data-pair]").click();
+    const dialog = page.locator("garage-door-ble-pairing");
+    await dialog.locator("button.scan").click();
+    await expect(dialog.locator(".msg")).toHaveText(
+      "Keine Kamera verfügbar. Den Code mit einer anderen App scannen und den Text einfügen.",
+    );
+    await expect(dialog.locator("input")).toBeVisible();
+  });
 });
 
 test("the card offers a preview in the card picker, and the dashboard an editor", async ({ page }) => {
@@ -323,4 +408,69 @@ test("the card offers a preview in the card picker, and the dashboard an editor"
     return { preview: card?.["preview"], editor: strategy?.getConfigElement().localName };
   });
   expect(registered).toEqual({ preview: true, editor: "garage-door-ble-strategy-editor" });
+});
+
+test.describe("Home Assistant's hooks", () => {
+  test("the card tells its size, its form and its stub, and stops its clock when removed", async ({ page }) => {
+    await mount(page, 1);
+    const hooks = await page.evaluate(() => {
+      const Card = /** @type {any} */ (customElements.get("garage-door-ble-card"));
+      const card = /** @type {any} */ (document.querySelector("garage-door-ble-card"));
+      /** @type {unknown[]} */
+      const cleared = [];
+      const clear = window.clearInterval;
+      window.clearInterval = (id) => {
+        cleared.push(id);
+        clear(id);
+      };
+      card.remove();
+      window.clearInterval = clear;
+      const form = Card.getConfigForm();
+      return {
+        size: card.getCardSize(),
+        grid: card.getGridOptions(),
+        stub: Card.getStubConfig(),
+        fields: form.schema.map((/** @type {{ name: string }} */ field) => field.name),
+        stopped: cleared.length === 1 && cleared[0] === card._timer,
+      };
+    });
+    expect(hooks).toEqual({
+      size: 7,
+      grid: { columns: "full", min_columns: 6 },
+      stub: {},
+      fields: expect.arrayContaining(["title", "devices"]),
+      stopped: true,
+    });
+  });
+
+  test("the dashboard strategy puts every door on it, and its editor passes the form's changes on", async ({ page }) => {
+    await mount(page, 2);
+    const result = await page.evaluate(async () => {
+      const Strategy = /** @type {any} */ (customElements.get("ll-strategy-dashboard-garage-door-ble"));
+      const dashboard = await Strategy.generate({ type: "custom:garage-door-ble", look: "flat" }, window.fakeHass());
+      const editor = /** @type {any} */ (Strategy.getConfigElement());
+      document.body.append(editor);
+      editor.setConfig({ look: "flat" });
+      const before = editor.querySelector("ha-form");
+      editor.hass = window.fakeHass();
+      const form = editor.querySelector("ha-form");
+      /** @type {unknown[]} */
+      const changes = [];
+      document.body.addEventListener("config-changed", (event) => changes.push(/** @type {CustomEvent} */ (event).detail.config));
+      form.dispatchEvent(new CustomEvent("value-changed", { detail: { value: { look: "photo" } } }));
+      return {
+        card: dashboard.views[0].cards[0],
+        formBeforeHass: before,
+        data: form.data,
+        fields: form.schema.map((/** @type {{ name: string }} */ field) => field.name),
+        changes,
+      };
+    });
+    expect(result.card).toEqual({ type: "custom:garage-door-ble-card", look: "flat", devices: ["d1", "d2"] });
+    expect(result.formBeforeHass).toBeNull();
+    expect(result.data).toEqual({ look: "flat" });
+    expect(result.fields).toContain("title");
+    expect(result.fields).not.toContain("devices");
+    expect(result.changes).toEqual([{ look: "photo" }]);
+  });
 });

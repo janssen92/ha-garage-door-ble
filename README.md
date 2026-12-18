@@ -134,7 +134,7 @@ uv sync
 uv run ruff check . && uv run ruff format --check .
 uv run sh scripts/mypy.sh
 npm ci && npm run typecheck && npm test   # the card
-npx playwright install chromium && npm run e2e   # the card in a browser, 1–6 doors on phone, tablet, desktop
+npx playwright install chromium && npm run e2e && npm run e2e:coverage   # the card in a browser, 1–6 doors on phone, tablet, desktop; every line of the elements must run
 uv run pytest
 ```
 
