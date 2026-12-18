@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from enum import Enum
 from typing import Any
 
 import probatio
@@ -104,25 +105,31 @@ def _key_data(credentials: Credentials) -> dict[str, Any]:
     }
 
 
+class _Packet(Enum):
+    STATUS = "status"
+    LONG = "long"
+
+
 class _Advertisement:
     """The drive sends two packets - the long one with the serial number, the
     short one with the status flags - and Bluetooth hands over only the latest.
     Keeps both, like the coordinator."""
 
     def __init__(self) -> None:
-        self._packets: dict[bool, tuple[bytes, float]] = {}  # is it the long packet? -> payload, when seen
+        self._packets: dict[_Packet, tuple[bytes, float]] = {}
         self.info: AdvertisementInfo | None = None
 
     def add(self, service_info: BluetoothServiceInfoBleak | None) -> None:
         if service_info is None or (payload := service_info.manufacturer_data.get(MANUFACTURER_ID)) is None:
             return
-        self._packets[len(payload) >= LONG_PACKET_MIN_LEN] = (payload, service_info.time)
+        kind = _Packet.LONG if len(payload) >= LONG_PACKET_MIN_LEN else _Packet.STATUS
+        self._packets[kind] = (payload, service_info.time)
         payloads = [payload for payload, _seen in self._packets.values()]
         self.info = AdvertisementInfo.from_scan(service_info.address, service_info.rssi, payloads)
 
     def status_seen_since(self, since: float) -> bool:
-        short = self._packets.get(False)
-        return short is not None and short[1] >= since
+        status = self._packets.get(_Packet.STATUS)
+        return status is not None and status[1] >= since
 
 
 class _MovementWatch:

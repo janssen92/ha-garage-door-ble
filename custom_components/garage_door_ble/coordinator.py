@@ -82,7 +82,7 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         self._position_time = 0.0
         self._speed: float | None = None
         self._speed_from: tuple[float, float] | None = None  # (time, position) the speed is measured from
-        self._stopped_time = 0.0  # time.monotonic() of the last acknowledged stop
+        self._stop_acknowledged_time = 0.0
         self._changes_since_status = 0
         self._changes: deque[tuple[float, float]] = deque(maxlen=16)  # (time, position) of recent changes
         self.direction = Direction.NONE
@@ -169,7 +169,10 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
             and not self._at_run_end(self._position)
         )
         now = time.monotonic()
-        if self._stopped_time > self._short_packet_time and now - self._stopped_time < STATUS_PACKET_TTL:
+        if (
+            self._stop_acknowledged_time > self._short_packet_time
+            and now - self._stop_acknowledged_time < STATUS_PACKET_TTL
+        ):
             return self._changes_since_status >= 2 and position_recent
         if self.status_fresh and self.info.in_action is not None:
             if self.info.in_action or not position_recent:
@@ -182,7 +185,7 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
     @callback
     def async_stopped(self) -> None:
         """The drive acknowledged a stop: the run is over unless the positions go on."""
-        self._stopped_time = time.monotonic()
+        self._stop_acknowledged_time = time.monotonic()
         self._changes_since_status = 0
         self.async_update_listeners()
         self._schedule_recheck()
@@ -237,7 +240,7 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
             for deadline in (
                 self._short_packet_time + STATUS_PACKET_TTL if self._short_packet is not None else 0.0,
                 self._position_time + POSITION_SETTLE_TIME if self._position is not None else 0.0,
-                self._stopped_time + STATUS_PACKET_TTL if self._stopped_time else 0.0,
+                self._stop_acknowledged_time + STATUS_PACKET_TTL if self._stop_acknowledged_time else 0.0,
             )
             if deadline > now
         ]

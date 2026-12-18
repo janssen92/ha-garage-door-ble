@@ -58,7 +58,7 @@ class _Link:
 
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     background: asyncio.Task[Any] | None = None
-    last_command: float = 0.0  # time.monotonic() when the last command (or pairing) ended
+    last_command_end: float = 0.0  # also after pairing
 
 
 _LINKS: HassKey[dict[str, _Link]] = HassKey(f"{DOMAIN}_links")
@@ -200,7 +200,7 @@ async def _async_connected[T](
             return await _async_exchange(ble_device, name, exchange, within)
         finally:
             if not in_background:
-                link.last_command = time.monotonic()
+                link.last_command_end = time.monotonic()
 
 
 async def _async_exchange[T](
@@ -252,8 +252,8 @@ async def _async_in_background[T](
     a command: while connected the drive does not advertise, so the positions
     of a starting run would not come."""
     link = _link(hass, address)
-    recent_command = time.monotonic() - link.last_command < BACKGROUND_AFTER_COMMAND
-    if link.lock.locked() or link.background is not None or (link.last_command and recent_command):
+    recent_command = time.monotonic() - link.last_command_end < BACKGROUND_AFTER_COMMAND
+    if link.lock.locked() or link.background is not None or (link.last_command_end and recent_command):
         raise DriveBusy(translation_domain=DOMAIN, translation_key="drive_busy")
     task = asyncio.ensure_future(_async_read_retrying(hass, address, name, exchange))
     link.background = task
