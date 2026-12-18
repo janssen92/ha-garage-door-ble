@@ -16,6 +16,7 @@ import logging
 import time
 from collections import deque
 from datetime import datetime
+from enum import IntEnum
 
 from homeassistant.components.bluetooth import (
     BluetoothChange,
@@ -49,6 +50,14 @@ from .scan import async_scan
 _LOGGER = logging.getLogger(__name__)
 
 
+class Direction(IntEnum):
+    """A sign: positions grow while opening."""
+
+    CLOSING = -1
+    NONE = 0
+    OPENING = 1
+
+
 class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
     """Accumulates the two advertisement packets of one drive."""
 
@@ -76,7 +85,7 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         self._stopped_time = 0.0  # time.monotonic() of the last acknowledged stop
         self._changes_since_status = 0
         self._changes: deque[tuple[float, float]] = deque(maxlen=16)  # (time, position) of recent changes
-        self.direction = 0  # +1 opening, -1 closing, 0 unknown/idle
+        self.direction = Direction.NONE
         self._cancel_recheck: CALLBACK_TYPE | None = None
         self._status_moving = False  # the status packet's in_action flag
         self._status_moving_time = 0.0
@@ -119,7 +128,7 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         """time.monotonic() of the last position change, 0 if none seen yet."""
         return self._position_time
 
-    def runs_on_since(self, start: float, direction: int, origin: float) -> bool:
+    def runs_on_since(self, start: float, direction: Direction, origin: float) -> bool:
         """Two positions since `start` beyond `origin` (where the door was then), the
         later one further in `direction`: the door runs on. One may be where a run
         ended, and positions come out of order (two proxies): a late older one is
@@ -204,7 +213,7 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         """A run starts: scan along. It ended: one more scan for the final position."""
         was_moving, self._status_moving = self._status_moving, moving
         if moving != was_moving:
-            self.direction = 0  # a new run (e.g. from the remote control) may go the other way
+            self.direction = Direction.NONE  # a new run (e.g. from the remote control) may go the other way
         if moving:
             self._status_moving_time = self._short_packet_time
         if moving and not was_moving:
@@ -259,7 +268,7 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
             if self._position is not None:
                 now = time.monotonic()
                 self._measure_speed(now, position)
-                self.direction = 1 if position > self._position else -1
+                self.direction = Direction.OPENING if position > self._position else Direction.CLOSING
                 if self._position == self.run_end:  # it leaves where that run ended: another run
                     self.run_end = None
                 self._position_time = now
