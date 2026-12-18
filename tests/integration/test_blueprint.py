@@ -37,7 +37,7 @@ def sha(data: bytes) -> str:
     [
         (None, None, BlueprintAction.WRITE),  # not there yet
         (None, sha(OLD), BlueprintAction.WRITE),  # the user deleted it: put it back
-        (OURS, None, BlueprintAction.REMEMBER),  # same content, e.g. copied by hand
+        (OURS, None, BlueprintAction.ADOPT),  # same content, e.g. copied by hand
         (OURS, sha(OURS), BlueprintAction.KEEP),
         (OLD, sha(OLD), BlueprintAction.WRITE),  # an older version of ours, unchanged: update
         (OLD, sha(b"something else"), BlueprintAction.KEEP),  # changed by the user

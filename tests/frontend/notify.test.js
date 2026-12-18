@@ -8,7 +8,6 @@ import {
   BLUEPRINT_PATH,
   automationConfig,
   automationOf,
-  automationResult,
   errorText,
   inputProblem,
   inputsOf,
@@ -16,6 +15,7 @@ import {
   newDashboard,
   notifyForm,
   renderNotify,
+  savedAutomation,
   statusText,
 } from "../../custom_components/garage_door_ble/frontend/garage-door-notify.js";
 
@@ -35,7 +35,7 @@ function model(changes = {}) {
     t: de,
     admin: true,
     automation: null,
-    setup: { blueprint: "current", dashboard: true, config: null },
+    setup: { blueprint: "current", dashboard: "present", saved: "none" },
     problem: null,
     busy: false,
     message: null,
@@ -186,7 +186,7 @@ describe("renderNotify", () => {
   });
 
   it("offers to create what is missing", () => {
-    const parts = renderNotify(model({ setup: { blueprint: "missing", dashboard: false, config: null } }));
+    const parts = renderNotify(model({ setup: { blueprint: "missing", dashboard: "missing", saved: "none" } }));
     assert.match(parts.setup, /Blueprint<\/span><span class="state">fehlt<\/span><button data-create="blueprint">Anlegen/);
     assert.match(parts.setup, /Garage-Dashboard<\/span><span class="state">fehlt<\/span><button data-create="dashboard">/);
     // without the blueprint the automation cannot be saved
@@ -195,19 +195,19 @@ describe("renderNotify", () => {
   });
 
   it("shows what is there, and while loading neither form nor buttons", () => {
-    const ready = renderNotify(model({ setup: { blueprint: "modified", dashboard: true, config: null } }));
+    const ready = renderNotify(model({ setup: { blueprint: "modified", dashboard: "present", saved: "none" } }));
     assert.match(ready.setup, /von dir geändert/);
     assert.match(ready.setup, /vorhanden/);
     assert.doesNotMatch(ready.setup, /data-create/);
     assert.match(ready.actions, /data-save>Einrichten/);
     assert.equal(ready.showForm, true);
 
-    const loading = renderNotify(model({ setup: { blueprint: undefined, dashboard: undefined, config: undefined } }));
+    const loading = renderNotify(model({ setup: { blueprint: "loading", dashboard: "loading", saved: "loading" } }));
     assert.equal((loading.setup.match(/lädt/g) ?? []).length, 2);
     assert.match(loading.actions, /data-save disabled/);
     assert.equal(loading.showForm, false);
 
-    const unknown = renderNotify(model({ setup: { blueprint: null, dashboard: null, config: null } }));
+    const unknown = renderNotify(model({ setup: { blueprint: "unknown", dashboard: "unknown", saved: "none" } }));
     assert.equal((unknown.setup.match(/unbekannt/g) ?? []).length, 2);
   });
 
@@ -219,24 +219,24 @@ describe("renderNotify", () => {
     assert.match(parts.actions, new RegExp(`href="/config/automation/edit/${AUTOMATION_ID}"`));
     assert.match(parts.actions, /Fehlgeschlagen: &#60;nein&#62;/);
 
-    const saved = renderNotify(model({ setup: { blueprint: "current", dashboard: true, config: {} }, busy: true }));
+    const saved = renderNotify(model({ setup: { blueprint: "current", dashboard: "present", saved: {} }, busy: true }));
     assert.match(saved.actions, /data-save disabled>Speichern/);
     assert.match(saved.setup, /^<div class="setup"><h3>Einrichtung<\/h3>/);
   });
 });
 
-describe("automationResult", () => {
+describe("savedAutomation", () => {
   it("takes only a 404 as no automation yet; anything else must not let the defaults overwrite it", () => {
-    assert.deepEqual(automationResult({ status: "fulfilled", value: { alias: "a" } }), { alias: "a" });
-    assert.equal(automationResult({ status: "rejected", reason: { error: "Response error: 404", status_code: 404 } }), null);
-    assert.equal(automationResult({ status: "rejected", reason: { error: "Response error: 500", status_code: 500 } }), "failed");
-    assert.equal(automationResult({ status: "rejected", reason: { error: "Request error" } }), "failed");
-    assert.equal(automationResult({ status: "rejected", reason: new Error("offline") }), "failed");
-    assert.equal(automationResult({ status: "fulfilled", value: "not json" }), "failed");
+    assert.deepEqual(savedAutomation({ status: "fulfilled", value: { alias: "a" } }), { alias: "a" });
+    assert.equal(savedAutomation({ status: "rejected", reason: { error: "Response error: 404", status_code: 404 } }), "none");
+    assert.equal(savedAutomation({ status: "rejected", reason: { error: "Response error: 500", status_code: 500 } }), "unreadable");
+    assert.equal(savedAutomation({ status: "rejected", reason: { error: "Request error" } }), "unreadable");
+    assert.equal(savedAutomation({ status: "rejected", reason: new Error("offline") }), "unreadable");
+    assert.equal(savedAutomation({ status: "fulfilled", value: "not json" }), "unreadable");
   });
 
   it("shows no form and saves nothing after a failed read", () => {
-    const parts = renderNotify(model({ setup: { blueprint: "current", dashboard: true, config: "failed" } }));
+    const parts = renderNotify(model({ setup: { blueprint: "current", dashboard: "present", saved: "unreadable" } }));
     assert.equal(parts.showForm, false);
     assert.match(parts.actions, /data-save disabled/);
     assert.match(parts.actions, /ließen sich nicht lesen/);

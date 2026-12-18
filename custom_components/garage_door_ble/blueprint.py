@@ -30,22 +30,21 @@ STORAGE_VERSION: Final = 1
 
 
 class BlueprintAction(Enum):
-    WRITE = "write"  # (re)write the bundled blueprint
-    REMEMBER = "remember"  # already the bundled content: only remember it as ours
-    KEEP = "keep"  # leave the file alone
+    WRITE = "write"
+    ADOPT = "adopt"
+    KEEP = "keep"
 
 
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def blueprint_action(current: bytes | None, bundled: bytes, written: str | None) -> BlueprintAction:
-    """What to do with the installed blueprint `current` (None: missing); `written`: hash of what we wrote last."""
-    if current is None:
+def blueprint_action(installed: bytes | None, bundled: bytes, last_written_sha: str | None) -> BlueprintAction:
+    if installed is None:
         return BlueprintAction.WRITE
-    if current == bundled:
-        return BlueprintAction.KEEP if written == sha256(bundled) else BlueprintAction.REMEMBER
-    return BlueprintAction.WRITE if written == sha256(current) else BlueprintAction.KEEP
+    if installed == bundled:
+        return BlueprintAction.KEEP if last_written_sha == sha256(bundled) else BlueprintAction.ADOPT
+    return BlueprintAction.WRITE if last_written_sha == sha256(installed) else BlueprintAction.KEEP
 
 
 type BlueprintStatus = Literal["current", "missing", "modified"]
@@ -91,8 +90,7 @@ async def async_install_blueprint(hass: HomeAssistant) -> BlueprintStatus:
         _LOGGER.info("Blueprint installed: %s", path)
     await store.async_save({"sha256": sha256(bundled)})
     if action is BlueprintAction.WRITE and "automation" in hass.config.components:
-        # Automations from the blueprint would keep the old version, or stay broken while it was missing, until the
-        # next restart. The reload also empties the blueprint cache.
+        # Automations built from a blueprint keep the version they were loaded with until reloaded.
         await hass.services.async_call("automation", "reload")
     return "current"
 
@@ -106,9 +104,8 @@ def async_register_blueprint_command(hass: HomeAssistant) -> None:
 @websocket_command({probatio.Required("type"): f"{DOMAIN}/blueprint", probatio.Optional("install"): bool})
 @async_response
 async def ws_blueprint(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
-    """The blueprint's status for the card; with `install` it is (re)installed first, as on setup."""
     if msg.get("install"):
-        status = await async_install_blueprint(hass)  # a failure goes back to the card as an error
+        status = await async_install_blueprint(hass)
     else:
         bundled = await hass.async_add_executor_job(BUNDLED.read_bytes)
         status = blueprint_status(await hass.async_add_executor_job(_read, installed_path(hass)), bundled)
