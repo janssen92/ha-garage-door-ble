@@ -35,7 +35,9 @@ from __future__ import annotations
 import struct
 from dataclasses import dataclass
 
-COMPANY_ID = 1972  # 0x07B4
+# Bluetooth SIG company identifier of Hoermann: the drive's advertisement carries its
+# status as manufacturer data under this id.
+COMPANY_ID = 0x07B4
 
 # SAL.BlueConnect.API.Devices.Info.DeviceData.DeviceService.ProductType, incomplete
 # (only the mappings visible in the decompiled BLEAdvertisementData.cs)

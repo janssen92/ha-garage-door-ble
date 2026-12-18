@@ -25,20 +25,25 @@ REGISTER_ROOT and IMPULS_WITH_CLOCK occurred in the one log read so far).
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from enum import IntEnum
 from typing import Any
 
-# SAL.BlueConnect.API.Devices.LogTag
-LOG_TAG_NAMES: dict[int, str] = {
-    1: "REGISTER_ROOT",
-    2: "RELAIS",
-    3: "BLOCKED_ADMIN",
-    4: "BLOCKED_USER",
-    5: "BLOCKED_OTK",
-    6: "EXECUTED_ADMIN_ACTION",
-    7: "CLOCKTIME_CHANGED",
-    8: "ACTION_REJECTED",
-    9: "IMPULS_WITH_CLOCK",
-}
+
+class LogTag(IntEnum):
+    """SAL.BlueConnect.API.Devices.LogTag"""
+
+    REGISTER_ROOT = 1
+    RELAIS = 2
+    BLOCKED_ADMIN = 3
+    BLOCKED_USER = 4
+    BLOCKED_OTK = 5
+    EXECUTED_ADMIN_ACTION = 6
+    CLOCKTIME_CHANGED = 7
+    ACTION_REJECTED = 8
+    IMPULS_WITH_CLOCK = 9
+
+
+LOG_TAG_NAMES: dict[int, str] = {tag.value: tag.name for tag in LogTag}
 
 # SAL.BlueConnect.API.Devices.Info.ServiceMaintenance.Interfaces.ServiceType
 # Keys are the wire byte (0-17), values are the German [Description] of the
@@ -213,11 +218,11 @@ def parse_log_fields(log_tag: int, data: bytes) -> dict[str, Any]:
     recognize rather than guessing."""
     fields: dict[str, Any] = {}
 
-    if log_tag == 1:  # REGISTER_ROOT
+    if log_tag == LogTag.REGISTER_ROOT:
         if len(data) >= 2:
             fields["causing_admin_id"] = _id(data[0:2])
 
-    elif log_tag == 2:  # RELAIS
+    elif log_tag == LogTag.RELAIS:
         if len(data) < 2:
             return fields
         fields["causing_admin_id"] = _id(data[0:2])
@@ -229,12 +234,12 @@ def parse_log_fields(log_tag: int, data: bytes) -> dict[str, Any]:
             if len(data) >= 5:
                 fields["toggled_channel"] = _id(data[5:6])
 
-    elif log_tag == 3:  # BLOCKED_ADMIN
+    elif log_tag == LogTag.BLOCKED_ADMIN:
         if len(data) >= 4:
             fields["causing_admin_id"] = _id(data[0:2])
             fields["admin_id"] = _id(data[2:4])
 
-    elif log_tag == 4:  # BLOCKED_USER
+    elif log_tag == LogTag.BLOCKED_USER:
         if len(data) < 2:
             return fields
         fields["causing_admin_id"] = _id(data[0:2])
@@ -243,7 +248,7 @@ def parse_log_fields(log_tag: int, data: bytes) -> dict[str, Any]:
             if len(data) >= 6:
                 fields["otk_id"] = _id(data[4:6])
 
-    elif log_tag == 5:  # BLOCKED_OTK
+    elif log_tag == LogTag.BLOCKED_OTK:
         if len(data) < 2:
             return fields
         fields["causing_admin_id"] = _id(data[0:2])
@@ -252,13 +257,13 @@ def parse_log_fields(log_tag: int, data: bytes) -> dict[str, Any]:
             if len(data) >= 5:
                 fields["otk_id"] = _id(data[4:5])
 
-    elif log_tag == 6:  # EXECUTED_ADMIN_ACTION
+    elif log_tag == LogTag.EXECUTED_ADMIN_ACTION:
         if len(data) >= 2:
             fields["causing_admin_id"] = _id(data[0:2])
             if len(data) >= 4:
                 fields["action"] = _action_name(data[2:4])
 
-    elif log_tag == 7:  # CLOCKTIME_CHANGED
+    elif log_tag == LogTag.CLOCKTIME_CHANGED:
         if len(data) < 2:
             return fields
         fields["causing_admin_id"] = _id(data[0:2])
@@ -267,7 +272,7 @@ def parse_log_fields(log_tag: int, data: bytes) -> dict[str, Any]:
             if len(data) >= 10:
                 fields["new_time"] = log_timestamp_to_datetime(_id(data[6:10]))
 
-    elif log_tag == 8:  # ACTION_REJECTED
+    elif log_tag == LogTag.ACTION_REJECTED:
         if len(data) < 2:
             return fields
         fields["causing_admin_id"] = _id(data[0:2])
@@ -282,7 +287,7 @@ def parse_log_fields(log_tag: int, data: bytes) -> dict[str, Any]:
             if len(data) >= 9:
                 fields["notification"] = _notification_name(data[7:9])
 
-    elif log_tag == 9:  # IMPULS_WITH_CLOCK
+    elif log_tag == LogTag.IMPULS_WITH_CLOCK:
         if len(data) < 2:
             return fields
         fields["causing_admin_id"] = _id(data[0:2])

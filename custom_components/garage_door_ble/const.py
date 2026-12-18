@@ -2,11 +2,11 @@
 
 from typing import Final
 
+from .drive_lib.advertisement import COMPANY_ID
+
 DOMAIN: Final = "garage_door_ble"
 
-# Bluetooth SIG company identifier of Hoermann (0x07B4) - the drive's
-# advertisement carries its status as manufacturer data under this id.
-MANUFACTURER_ID: Final = 1972
+MANUFACTURER_ID: Final = COMPANY_ID
 
 CONF_ROOT_ID: Final = "root_id"
 CONF_ROOT_KEY: Final = "root_key_hex"
