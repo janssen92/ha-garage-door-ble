@@ -17,6 +17,7 @@ import time
 from collections import deque
 from datetime import datetime
 from enum import IntEnum
+from typing import NamedTuple
 
 from homeassistant.components.bluetooth import (
     BluetoothChange,
@@ -50,6 +51,11 @@ from .scan import async_scan
 _LOGGER = logging.getLogger(__name__)
 
 
+class Sample(NamedTuple):
+    time: float  # time.monotonic()
+    position: float
+
+
 class Direction(IntEnum):
     """A sign: positions grow while opening."""
 
@@ -81,10 +87,10 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         self._position: float | None = None
         self._position_time = 0.0
         self._speed: float | None = None
-        self._speed_from: tuple[float, float] | None = None  # (time, position) the speed is measured from
+        self._speed_from: Sample | None = None
         self._stop_acknowledged_time = 0.0
         self._changes_since_status = 0
-        self._changes: deque[tuple[float, float]] = deque(maxlen=16)  # (time, position) of recent changes
+        self._changes: deque[Sample] = deque(maxlen=16)
         self.direction = Direction.NONE
         self._cancel_recheck: CALLBACK_TYPE | None = None
         self._status_moving = False  # the status packet's in_action flag
@@ -133,7 +139,7 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         later one further in `direction`: the door runs on. One may be where a run
         ended, and positions come out of order (two proxies): a late older one is
         not beyond `origin`."""
-        positions = [p for time_, p in self._changes if time_ >= start and (p - origin) * direction > 0]
+        positions = [c.position for c in self._changes if c.time >= start and (c.position - origin) * direction > 0]
         return len(positions) >= 2 and (positions[-1] - positions[0]) * direction > 0
 
     @property
@@ -275,7 +281,7 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
                 if self._position == self.run_end:  # it leaves where that run ended: another run
                     self.run_end = None
                 self._position_time = now
-                self._changes.append((now, position))
+                self._changes.append(Sample(now, position))
                 self._changes_since_status += 1
             self._position = position
 
@@ -291,11 +297,11 @@ class DriveCoordinator(PassiveBluetoothDataUpdateCoordinator):
         per second, some via two proxies) give no usable speed."""
         start = self._speed_from
         if start is None or now - self._position_time >= POSITION_SETTLE_TIME:  # a new run
-            self._speed, self._speed_from = None, (now, position)
+            self._speed, self._speed_from = None, Sample(now, position)
             return
-        elapsed = now - start[0]
+        elapsed = now - start.time
         if elapsed >= SPEED_MIN_INTERVAL:
-            self._speed, self._speed_from = abs(position - start[1]) / elapsed, (now, position)
+            self._speed, self._speed_from = abs(position - start.position) / elapsed, Sample(now, position)
 
     def _remember_product(self, info: AdvertisementInfo) -> None:
         """Persist product data learned from the advertisement, so the long packet
