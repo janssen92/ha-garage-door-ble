@@ -15,6 +15,8 @@ interface MountOptions {
   blueprint?: "current" | "missing" | "modified";
   /** Notification card: URL paths of the storage dashboards; "garage-doors" is the strategy's. */
   dashboards?: string[];
+  /** WebSocket message types that fail. */
+  failing?: string[];
 }
 
 interface Window {
@@ -28,4 +30,6 @@ interface Window {
   mount(n: number, config?: Record<string, unknown>, states?: Record<string, EntityState>, options?: MountOptions): void;
   mountNotify(n: number, states?: Record<string, EntityState>, options?: MountOptions): void;
   update(states: Record<string, EntityState>): void;
+  /** Notification card: the automation as another tab saved it. */
+  saveElsewhere(automation: Record<string, unknown>): void;
 }

@@ -11,6 +11,7 @@ import {
   errorText,
   inputProblem,
   inputsOf,
+  dashboardState,
   isGarageDashboard,
   newDashboard,
   notifyForm,
@@ -97,6 +98,14 @@ describe("automationConfig", () => {
     assert.equal(config["alias"], "Mine");
     assert.equal(config["description"], "My text");
   });
+
+  it("keeps what the form does not manage", () => {
+    const existing = { id: AUTOMATION_ID, alias: "Mine", mode: "queued", use_blueprint: { path: BLUEPRINT_PATH, input: {} } };
+    const config = automationConfig({ doors: DOORS, mobile_devices: [], telegram_chat: "1" }, en, existing);
+    assert.equal(config["mode"], "queued");
+    assert.equal(config["id"], AUTOMATION_ID);
+    assert.deepEqual(config["use_blueprint"], { path: BLUEPRINT_PATH, input: { doors: DOORS, mobile_devices: [], telegram_chat: "1" } });
+  });
 });
 
 describe("automationOf", () => {
@@ -125,6 +134,20 @@ describe("dashboard", () => {
     assert.equal(isGarageDashboard({ strategy: { type: "custom:other" } }), false);
     assert.equal(isGarageDashboard({ views: [] }), false);
     assert.equal(isGarageDashboard(null), false);
+  });
+
+  it("is missing only when every dashboard could be read", () => {
+    /** @type {PromiseSettledResult<unknown>} */
+    const garage = { status: "fulfilled", value: { strategy: { type: "custom:garage-door-ble" } } };
+    /** @type {PromiseSettledResult<unknown>} */
+    const other = { status: "fulfilled", value: { views: [] } };
+    /** @type {PromiseSettledResult<unknown>} */
+    const failed = { status: "rejected", reason: new Error("x") };
+    assert.equal(dashboardState([other, garage]), "present");
+    assert.equal(dashboardState([failed, garage]), "present");
+    assert.equal(dashboardState([other]), "missing");
+    assert.equal(dashboardState([]), "missing");
+    assert.equal(dashboardState([other, failed]), "unknown");
   });
 
   it("creates it at a free URL with the strategy", () => {
@@ -227,12 +250,24 @@ describe("renderNotify", () => {
 
 describe("savedAutomation", () => {
   it("takes only a 404 as no automation yet; anything else must not let the defaults overwrite it", () => {
-    assert.deepEqual(savedAutomation({ status: "fulfilled", value: { alias: "a" } }), { alias: "a" });
+    const ours = { alias: "a", use_blueprint: { path: BLUEPRINT_PATH, input: {} } };
+    assert.deepEqual(savedAutomation({ status: "fulfilled", value: ours }), ours);
     assert.equal(savedAutomation({ status: "rejected", reason: { error: "Response error: 404", status_code: 404 } }), "none");
     assert.equal(savedAutomation({ status: "rejected", reason: { error: "Response error: 500", status_code: 500 } }), "unreadable");
     assert.equal(savedAutomation({ status: "rejected", reason: { error: "Request error" } }), "unreadable");
     assert.equal(savedAutomation({ status: "rejected", reason: new Error("offline") }), "unreadable");
     assert.equal(savedAutomation({ status: "fulfilled", value: "not json" }), "unreadable");
+  });
+
+  it("does not take over another automation that has the card's id", () => {
+    assert.equal(savedAutomation({ status: "fulfilled", value: { alias: "a", triggers: [] } }), "foreign");
+    const other = { use_blueprint: { path: "someone/else.yaml", input: {} } };
+    assert.equal(savedAutomation({ status: "fulfilled", value: other }), "foreign");
+    const parts = renderNotify(model({ setup: { blueprint: "current", dashboard: "present", saved: "foreign" } }));
+    assert.equal(parts.showForm, false);
+    assert.match(parts.actions, /data-save disabled/);
+    assert.match(parts.actions, /andere Automation, nicht aus dem Blueprint/);
+    assert.match(parts.actions, new RegExp(`href="/config/automation/edit/${AUTOMATION_ID}"`));
   });
 
   it("shows no form and saves nothing after a failed read", () => {

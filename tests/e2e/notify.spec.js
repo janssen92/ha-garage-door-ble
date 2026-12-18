@@ -123,3 +123,60 @@ test("a failed read of the automation does not offer the defaults to save", asyn
   expect((await page.evaluate(() => window.api)).filter((call) => call.method === "POST")).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test("a dashboard that cannot be read is not taken as missing", async ({ page }) => {
+  const errors = await mount(page, { dashboards: ["lovelace-x"], failing: ["lovelace/config"] });
+  await expect(card(page).locator(".setup")).toContainText("Garage-Dashboardunbekannt");
+  await expect(card(page).locator('[data-create="dashboard"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("a dashboard left without the strategy is removed again", async ({ page }) => {
+  const errors = await mount(page, { dashboards: [], failing: ["lovelace/config/save"] });
+  await card(page).locator('[data-create="dashboard"]').click();
+  await expect(card(page).locator(".message")).toHaveText("Fehlgeschlagen: kaputt");
+  expect(await page.evaluate(() => window.ws)).toContainEqual({ type: "lovelace/dashboards/delete", dashboard_id: "d1" });
+  expect(errors).toEqual([]);
+});
+
+test("another automation with the card's id is not overwritten", async ({ page }) => {
+  const errors = await mount(page, { automation: { alias: "Fremd", triggers: [], actions: [] }, dashboards: ["garage-doors"] });
+  await expect(card(page).locator(".problem")).toHaveText(
+    "Unter der ID dieser Karte liegt schon eine andere Automation, nicht aus dem Blueprint. Sie wird nicht überschrieben.",
+  );
+  await expect(card(page).locator("[data-save]")).toBeDisabled();
+  await expect(card(page).locator(".actions a")).toHaveAttribute("href", "/config/automation/edit/garage_door_ble_tor_offen");
+  await expect(card(page).locator("ha-form")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("an untouched form shows what was saved elsewhere; an edited one keeps the edits", async ({ page }) => {
+  /** @param {Record<string, unknown>} input */
+  const automation = (input) => ({ alias: "Meins", mode: "queued", use_blueprint: { path: "garage_door_ble/tor_offen.yaml", input } });
+  const errors = await mount(page, { automation: automation({ doors: ["event.tor_1_meldung"], telegram_chat: "1" }), blueprint: "missing", dashboards: [] });
+  const form = card(page).locator("ha-form");
+  const data = () => form.evaluate((form) => /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (form))["data"]);
+  await expect.poll(data).toEqual({ doors: ["event.tor_1_meldung"], mobile_devices: [], telegram_chat: "1" });
+
+  await page.evaluate(() => window.saveElsewhere({ alias: "Meins", use_blueprint: { path: "garage_door_ble/tor_offen.yaml", input: { doors: ["event.tor_2_meldung"], telegram_chat: "2" } } }));
+  await card(page).locator('[data-create="blueprint"]').click(); // any action reads the settings again
+  await expect.poll(data).toEqual({ doors: ["event.tor_2_meldung"], mobile_devices: [], telegram_chat: "2" });
+
+  const edited = { doors: ["event.tor_1_meldung"], mobile_devices: ["phone"], telegram_chat: "" };
+  await form.evaluate((form, value) => form.dispatchEvent(new CustomEvent("value-changed", { detail: { value } })), edited);
+  await page.evaluate(() => window.saveElsewhere({ alias: "Meins", use_blueprint: { path: "garage_door_ble/tor_offen.yaml", input: { doors: [], telegram_chat: "3" } } }));
+  await card(page).locator('[data-create="dashboard"]').click();
+  await expect(card(page).locator(".message")).toHaveText("Dashboard angelegt, siehe Seitenleiste.");
+  await expect.poll(data).toEqual(edited);
+  await card(page).locator("[data-save]").click();
+  await expect(card(page).locator(".message")).toHaveText("Gespeichert.");
+  const posted = (await page.evaluate(() => window.api)).filter((call) => call.method === "POST");
+  expect(posted.map((call) => call.data)).toEqual([
+    {
+      alias: "Meins",
+      description: "Eingerichtet mit der Benachrichtigungs-Karte von Garage Door BLE.",
+      use_blueprint: { path: "garage_door_ble/tor_offen.yaml", input: edited },
+    },
+  ]);
+  expect(errors).toEqual([]);
+});

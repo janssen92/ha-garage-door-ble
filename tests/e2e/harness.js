@@ -80,7 +80,10 @@ const hass = (value) => ({
   callApi: async (method, path, data) => {
     win.api.push({ method, path, data: data ?? null });
     if (path === `config/automation/config/${AUTOMATION_ID}`) {
-      if (method === "POST") return { result: "ok" };
+      if (method === "POST") {
+        options = { ...options, automation: data ?? {} };
+        return { result: "ok" };
+      }
       // As Home Assistant's callApi rejects: 404 while there is none yet.
       if (options.automation === "unreadable") throw { error: "Response error: 500", status_code: 500, body: null };
       if (!options.automation) throw { error: "Response error: 404", status_code: 404, body: { message: "Resource not found" } };
@@ -92,11 +95,15 @@ const hass = (value) => ({
   },
   callWS: async (message) => {
     win.ws.push(message);
+    if (options.failing?.includes(String(message["type"]))) throw { code: "unknown_error", message: "kaputt" };
     switch (message["type"]) {
       case "garage_door_ble/blueprint":
-        return { status: message["install"] ? "current" : (options.blueprint ?? "current"), path: "garage_door_ble/tor_offen.yaml" };
+        if (message["install"]) options = { ...options, blueprint: "current" };
+        return { status: options.blueprint ?? "current", path: "garage_door_ble/tor_offen.yaml" };
       case "lovelace/dashboards/list":
         return (options.dashboards ?? []).map((url_path) => ({ url_path, mode: "storage" }));
+      case "lovelace/dashboards/create":
+        return { id: "d1", url_path: message["url_path"], mode: "storage" };
       case "lovelace/config":
         return message["url_path"] === "garage-doors" ? { strategy: { type: "custom:garage-door-ble" } } : { views: [] };
       default:
@@ -151,3 +158,6 @@ function update(states) {
 win.mount = mount;
 win.mountNotify = mountNotify;
 win.update = update;
+win.saveElsewhere = (automation) => {
+  options = { ...options, automation };
+};

@@ -74,6 +74,7 @@ export const TEXTS = {
       /** @param {string} message */
       failed: (message) => `Failed: ${message}`,
       readFailed: "Could not read the notification settings. Reload the page to try again.",
+      foreign: "Another automation, not built from the blueprint, already has this card's ID. It is not overwritten.",
       problem: { doors: "Choose at least one door.", recipient: "Choose a phone or enter a Telegram chat." },
       alias: "Garage doors: notifications",
       description: "Set up by the Garage Door BLE notification card.",
@@ -186,6 +187,7 @@ export const TEXTS = {
       /** @param {string} message */
       failed: (message) => `Fehlgeschlagen: ${message}`,
       readFailed: "Die Benachrichtigungs-Einstellungen ließen sich nicht lesen. Seite neu laden, um es nochmal zu versuchen.",
+      foreign: "Unter der ID dieser Karte liegt schon eine andere Automation, nicht aus dem Blueprint. Sie wird nicht überschrieben.",
       problem: { doors: "Mindestens ein Tor wählen.", recipient: "Ein Handy wählen oder einen Telegram-Chat eintragen." },
       alias: "Garagentore: Benachrichtigungen",
       description: "Eingerichtet mit der Benachrichtigungs-Karte von Garage Door BLE.",

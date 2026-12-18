@@ -31,7 +31,7 @@ const TEXT_INPUTS = ["text_hint", "text_warning", "text_alarm", "text_closed", "
  * @typedef {{
  *   blueprint: BlueprintStatus | Pending,
  *   dashboard: "present" | "missing" | Pending,
- *   saved: Record<string, unknown> | "none" | "unreadable" | "loading",
+ *   saved: Record<string, unknown> | "none" | "unreadable" | "foreign" | "loading",
  * }} Setup
  */
 
@@ -88,8 +88,8 @@ export function inputProblem(input) {
 }
 
 /**
- * The automation to save. Empty texts are left out, so the blueprint's defaults apply; name and description the
- * user gave it in the editor are kept.
+ * The automation to save. Empty texts are left out, so the blueprint's defaults apply; what the user set in the
+ * editor (name, description, mode …) is kept.
  * @param {NotifyInput} input
  * @param {NotifyTexts} t
  * @param {Record<string, unknown> | null} [existing]
@@ -107,6 +107,7 @@ export function automationConfig(input, t, existing = null) {
     if (text) blueprintInput[name] = text;
   }
   return {
+    ...existing,
     alias: existing?.["alias"] ?? t.alias,
     description: existing?.["description"] ?? t.description,
     use_blueprint: { path: BLUEPRINT_PATH, input: blueprintInput },
@@ -129,14 +130,27 @@ export function automationOf(states) {
 }
 
 /**
- * Only a 404 means there is none: after any other failure, saving the form's defaults would overwrite it.
+ * Only a 404 means there is none: after any other failure, saving the form's defaults would overwrite it. Neither
+ * may saving replace an automation that only happens to have the card's id.
  * (Home Assistant's `callApi` rejects with `{ status_code }`.)
  * @param {PromiseSettledResult<unknown>} answer to the config API's GET
  * @returns {Setup["saved"]}
  */
 export function savedAutomation(answer) {
-  if (answer.status === "fulfilled") return record(answer.value) ?? "unreadable";
-  return record(answer.reason)?.["status_code"] === 404 ? "none" : "unreadable";
+  if (answer.status === "rejected") return record(answer.reason)?.["status_code"] === 404 ? "none" : "unreadable";
+  const config = record(answer.value);
+  if (!config) return "unreadable";
+  return record(config["use_blueprint"])?.["path"] === BLUEPRINT_PATH ? config : "foreign";
+}
+
+/**
+ * A dashboard that could not be read may be the garage dashboard: then it is not known to be missing.
+ * @param {PromiseSettledResult<unknown>[]} configs of the storage dashboards
+ * @returns {Setup["dashboard"]}
+ */
+export function dashboardState(configs) {
+  if (configs.some((config) => config.status === "fulfilled" && isGarageDashboard(config.value))) return "present";
+  return configs.every((config) => config.status === "fulfilled") ? "missing" : "unknown";
 }
 
 /**
@@ -246,15 +260,16 @@ export function renderNotify(model) {
     row(t.dashboard, dashboard, setup.dashboard === "missing" ? "dashboard" : null),
   ].join("");
   const loading = setup.saved === "loading";
-  const failed = setup.saved === "unreadable";
-  const exists = Boolean(model.automation) || typeof setup.saved === "object";
+  const foreign = setup.saved === "foreign";
+  const failed = setup.saved === "unreadable" || foreign;
+  const exists = Boolean(model.automation) || typeof setup.saved === "object" || foreign;
   const blocked = busy || loading || failed || model.problem || setup.blueprint === "missing";
   const save = `<button class="primary" data-save${blocked ? " disabled" : ""}>${
     exists ? t.save : t.setUp
   }</button>`;
   const editor = exists ? `<a href="/config/automation/edit/${AUTOMATION_ID}">${t.openEditor}</a>` : "";
   const problem = failed
-    ? `<div class="problem">${t.readFailed}</div>`
+    ? `<div class="problem">${foreign ? t.foreign : t.readFailed}</div>`
     : model.problem
       ? `<div class="problem">${t.problem[model.problem]}</div>`
       : "";
@@ -317,6 +332,7 @@ export function defineNotify() {
       this._setup = { blueprint: "loading", dashboard: "loading", saved: "loading" };
       /** @type {NotifyInput | null} */
       this._input = null;
+      this._edited = false;
       this._loading = false;
       this._busy = false;
       /** @type {string | null} */
@@ -365,25 +381,26 @@ export function defineNotify() {
       const saved = savedAutomation(config);
       this._setup = {
         blueprint: status === "current" || status === "missing" || status === "modified" ? status : "unknown",
-        dashboard: dashboard.status === "fulfilled" ? (dashboard.value ? "present" : "missing") : "unknown",
+        dashboard: dashboard.status === "fulfilled" ? dashboard.value : "unknown",
         saved,
       };
-      if (saved !== "unreadable") this._input ??= inputsOf(saved, this._doors());
+      if ((saved === "none" || typeof saved === "object") && !(this._edited && this._input)) {
+        this._input = inputsOf(saved, this._doors());
+      }
       this._loading = false;
       this._render();
     }
 
-    /** @returns {Promise<boolean>} */
+    /** @returns {Promise<Setup["dashboard"]>} */
     async _findDashboard() {
       const hass = /** @type {NotifyHass} */ (this._hass);
       const dashboards = /** @type {{ url_path: string, mode?: string }[]} */ (
         await hass.callWS({ type: "lovelace/dashboards/list" })
       );
-      for (const dashboard of dashboards.filter((d) => d.mode === "storage")) {
-        const config = await hass.callWS({ type: "lovelace/config", url_path: dashboard.url_path }).catch(() => null);
-        if (isGarageDashboard(config)) return true;
-      }
-      return false;
+      const storage = dashboards.filter((d) => d.mode === "storage");
+      return dashboardState(
+        await Promise.allSettled(storage.map((d) => hass.callWS({ type: "lovelace/config", url_path: d.url_path }))),
+      );
     }
 
     /** @param {() => Promise<unknown>} action @param {string} done */
@@ -415,8 +432,14 @@ export function defineNotify() {
           list.map((d) => d.url_path),
           texts(hass.language).title,
         );
-        await hass.callWS(create);
-        await hass.callWS(save);
+        const created = record(await hass.callWS(create));
+        try {
+          await hass.callWS(save);
+        } catch (error) {
+          // Left without the strategy it would not be found, and the next try would take the next free path.
+          if (created?.["id"] !== undefined) await hass.callWS({ type: "lovelace/dashboards/delete", dashboard_id: created["id"] });
+          throw error;
+        }
       }, t.dashboardCreated);
     }
 
@@ -425,9 +448,12 @@ export function defineNotify() {
       const input = this._input;
       if (!input) return;
       const saved = this._setup.saved;
-      if (saved === "loading" || saved === "unreadable") return;
+      if (saved !== "none" && typeof saved !== "object") return;
       const config = automationConfig(input, this._t, saved === "none" ? null : saved);
-      void this._run(() => hass.callApi("POST", `config/automation/config/${AUTOMATION_ID}`, config), this._t.saved);
+      void this._run(async () => {
+        await hass.callApi("POST", `config/automation/config/${AUTOMATION_ID}`, config);
+        this._edited = false;
+      }, this._t.saved);
     }
 
     _render() {
@@ -469,6 +495,7 @@ export function defineNotify() {
         this._form.addEventListener("value-changed", (event) => {
           event.stopPropagation();
           const value = /** @type {CustomEvent<{ value: NotifyInput }>} */ (event).detail.value;
+          this._edited = true;
           this._input = { ...value, doors: strings(value.doors), mobile_devices: strings(value.mobile_devices), telegram_chat: value.telegram_chat ?? "" };
           this._render();
         });

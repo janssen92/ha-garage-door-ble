@@ -88,10 +88,11 @@ async def async_install_blueprint(hass: HomeAssistant) -> BlueprintStatus:
     if action is BlueprintAction.WRITE:
         await hass.async_add_executor_job(_write, path, bundled)
         _LOGGER.info("Blueprint installed: %s", path)
+    if "automation" in hass.config.components:
+        # Automations built from a blueprint keep the version they were loaded with until reloaded. Home Assistant
+        # restarts only those whose config changed. Recorded only after it: a failed reload is tried again.
+        await hass.services.async_call("automation", "reload", blocking=True)
     await store.async_save({"sha256": sha256(bundled)})
-    if action is BlueprintAction.WRITE and "automation" in hass.config.components:
-        # Automations built from a blueprint keep the version they were loaded with until reloaded.
-        await hass.services.async_call("automation", "reload")
     return "current"
 
 

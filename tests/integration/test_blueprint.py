@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import async_mock_service
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
@@ -98,9 +99,40 @@ async def test_no_reload_when_nothing_changed(hass: HomeAssistant, hass_storage:
     path = installed_path(hass)
     path.parent.mkdir(parents=True)
     path.write_bytes(OURS)
+    hass_storage[STORAGE_KEY] = {"version": 1, "key": STORAGE_KEY, "data": {"sha256": sha(OURS)}}
     await _setup(hass)
     assert reload == []
+
+
+async def test_an_adopted_blueprint_reloads_the_automations(hass: HomeAssistant, hass_storage: dict[str, Any]) -> None:
+    """Not recorded can also mean: written, but the reload after it failed."""
+    hass.config.components.add("automation")
+    reload = async_mock_service(hass, "automation", "reload")
+    path = installed_path(hass)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(OURS)
+    await _setup(hass)
+    assert len(reload) == 1
     assert hass_storage[STORAGE_KEY]["data"] == {"sha256": sha(OURS)}
+
+
+async def test_a_failed_reload_is_tried_again_on_the_next_start(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    hass.config.components.add("automation")
+
+    async def fail(_call: ServiceCall) -> None:
+        raise HomeAssistantError("reload failed")
+
+    hass.services.async_register("automation", "reload", fail)
+    path = installed_path(hass)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(OLD)
+    hass_storage[STORAGE_KEY] = {"version": 1, "key": STORAGE_KEY, "data": {"sha256": sha(OLD)}}
+    await _setup(hass)
+    assert path.read_bytes() == OURS
+    assert hass_storage[STORAGE_KEY]["data"] == {"sha256": sha(OLD)}
+    assert blueprint_action(OURS, OURS, sha(OLD)) is BlueprintAction.ADOPT
 
 
 @pytest.mark.parametrize(("current", "status"), [(None, "missing"), (OURS, "current"), (OLD, "modified")])
