@@ -807,7 +807,7 @@ export function cardOptions(config) {
   return options;
 }
 
-// The custom elements: thin glue, checked in a browser by the Playwright tests (tests/e2e).
+// Needs a browser: scripts/e2e-coverage.js makes the Playwright tests run every line of it.
 /* node:coverage disable */
 function defineElements() {
   /** @type {Command[]} */

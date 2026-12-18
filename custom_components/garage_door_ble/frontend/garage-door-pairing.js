@@ -115,7 +115,7 @@ export function pairingTexts(language) {
  * }} PairingHass
  */
 
-// The dialog: glue, checked in a browser by the Playwright tests (tests/e2e).
+// Needs a browser: scripts/e2e-coverage.js makes the Playwright tests run every line of it.
 /* node:coverage disable */
 const STYLE = `
   :host { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;

@@ -16,8 +16,13 @@ interface Window {
   events: string[];
   api: { method: string; path: string; data: Record<string, unknown> | null }[];
   answers: unknown[];
+  starts: unknown[];
   app: Record<string, unknown>[];
   externalBus?: ((message: unknown) => void) | undefined;
   mount(n: number, config?: Record<string, unknown>, states?: Record<string, EntityState>, options?: MountOptions): void;
   update(states: Record<string, EntityState>): void;
+  fakeHass(): Hass;
+  /** What a test's fake camera saw. */
+  scan?: { formats?: string[]; constraints?: MediaStreamConstraints; detections: number };
+  BarcodeDetector?: unknown;
 }
