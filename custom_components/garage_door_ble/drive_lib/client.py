@@ -33,7 +33,6 @@ from .protocol import (
     NOTIF_PROPERTIES_INVALID,
     NOTIF_PROPERTIES_LIST_END,
     NOTIF_PROPERTY_ACCEPTED,
-    NOTIF_ROOT_KEY,
     NOTIF_SERVICE_DATA_END,
     ROUTING_ENCRYPTED,
     ROUTING_SIGNED,
@@ -306,18 +305,17 @@ class DriveClient:
         challenge = self._challenge()
         answers = await self._request(
             build_register_root_frame(register_key, challenge),
-            lambda n: n.notif_type == NOTIF_ROOT_KEY,
+            lambda n: n.root_key is not None,
             timeout,
             "registering (waiting for the root key)",
             outcome_unknown=True,
         )
-        root = answers[-1]
-        if root.root_id is None or root.root_key_wire is None:  # pragma: no cover - parse() drops those
-            raise NoAcknowledgement("registering (the root key was incomplete)", outcome_unknown=True)
+        root = answers[-1].root_key
+        assert root is not None  # what the wait above waited for
         return Credentials(
             device_address=device_address,
             root_id=root.root_id,
-            root_key=derive_root_key(register_key, root.root_key_wire),
+            root_key=derive_root_key(register_key, root.wire),
             qr_prefix=qr.prefix,
         )
 

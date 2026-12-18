@@ -278,8 +278,7 @@ def test_parsed_signed_notification_enabled_has_no_extras() -> None:
     notif = p.ParsedSignedNotification.parse(payload)
     assert notif.challenge == challenge
     assert notif.notif_type == p.NOTIF_ENABLED
-    assert notif.root_id is None
-    assert notif.root_key_wire is None
+    assert notif.root_key is None
     assert notif.properties is None
     assert notif.log_entry is None
     assert notif.service_data is None
@@ -291,8 +290,7 @@ def test_parsed_signed_notification_root_key() -> None:
     rest = struct.pack("<H", 42) + root_key_wire
     payload = _make_signed_payload(challenge, p.NOTIF_ROOT_KEY, rest)
     notif = p.ParsedSignedNotification.parse(payload)
-    assert notif.root_id == 42
-    assert notif.root_key_wire == root_key_wire
+    assert notif.root_key == p.RootKeyAnswer(42, root_key_wire)
 
 
 def test_parsed_signed_notification_properties_list() -> None:

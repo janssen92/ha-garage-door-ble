@@ -17,6 +17,7 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 from enum import StrEnum
+from typing import overload
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -45,7 +46,7 @@ from .const import (
     VENTILATION_POSITION,
 )
 from .controller import DriveController, Sent
-from .coordinator import DriveCoordinator
+from .coordinator import Direction, DriveCoordinator
 from .drive_lib.menu_settings import (
     SUPRAMATIC_E4_PRODUCT_CLASS,
     MenuSetting,
@@ -73,8 +74,8 @@ class Command(StrEnum):
 
 class Decision(StrEnum):
     SEND = "send"
-    IGNORE = "ignore"  # already there - nothing to do, no error
-    REJECT = "reject"  # makes no sense now - tell the user
+    IGNORE = "ignore"
+    REJECT = "reject"
 
 
 CHANNEL = {
@@ -150,7 +151,7 @@ class Door:
         self._command_start = 0.0
         self._command_done = 0.0
         self._confirmed = False  # the last command's run was seen (it may be over by now)
-        self._command_direction = 0  # where the last command sends the door: +1 up, -1 down
+        self._command_direction = Direction.NONE
         self._run_ours = False  # the current run is the one of the last command
         self.light_on: bool | None = False  # None: unknown, a toggle got no acknowledgement
         self._light_lock = asyncio.Lock()  # one toggle at a time: two quick "on" must not cancel out
@@ -219,10 +220,9 @@ class Door:
         return door_state(self._coordinator.position, self._coordinator.moving, self._command_in_flight)
 
     @property
-    def direction(self) -> int:
-        """+1 opening, -1 closing, 0 unknown or resting."""
+    def direction(self) -> Direction:
         if self.state is not DoorState.MOVING:
-            return 0
+            return Direction.NONE
         # Until the run's first position, only the command knows where it goes.
         if self._command_in_flight or (self._run_ours and self._coordinator.position_time < self._command_start):
             return self._command_direction
@@ -239,9 +239,7 @@ class Door:
             return
         if decision is Decision.REJECT:
             raise _error(reject_reason(self.state, self._coordinator.product_class))
-        sending = await self._async_send(command)
-        assert sending is not None  # nothing to say no
-        start, acknowledged = sending
+        start, acknowledged = await self._async_send(command)
         latest = start
         # Unacknowledged, the drive most likely dropped it (seen live): no need to wait long.
         retry_after = START_RETRY_AFTER if acknowledged else START_RETRY_UNACKNOWLEDGED
@@ -261,6 +259,12 @@ class Door:
 
     def _is_current(self, command: Command, start: float) -> bool:
         return self._command is command and self._command_start == start
+
+    @overload
+    async def _async_send(self, command: Command) -> tuple[float, bool]: ...
+
+    @overload
+    async def _async_send(self, command: Command, still_wanted: Callable[[], bool]) -> tuple[float, bool] | None: ...
 
     async def _async_send(
         self, command: Command, still_wanted: Callable[[], bool] | None = None
@@ -313,10 +317,11 @@ class Door:
             return None
         return start, sent is Sent.ACKNOWLEDGED
 
-    def _direction_of(self, command: Command) -> int:
+    def _direction_of(self, command: Command) -> Direction:
         if command is Command.VENTILATE:
-            return -1 if (self._coordinator.position or 0) > VENTILATION_POSITION else 1
-        return {Command.OPEN: 1, Command.CLOSE: -1}.get(command, 0)
+            above = (self._coordinator.position or 0) > VENTILATION_POSITION
+            return Direction.CLOSING if above else Direction.OPENING
+        return {Command.OPEN: Direction.OPENING, Command.CLOSE: Direction.CLOSING}.get(command, Direction.NONE)
 
     async def _async_stop(self) -> None:
         """An impulse stops a running door, but starts a resting one and is
@@ -364,7 +369,7 @@ class Door:
         age = time.monotonic() - self._coordinator.position_time
         # Direction 0: a status packet came after the last position, so it is not
         # known where the door goes - it may be about to arrive.
-        if not self._runs_since(since) or age > STOP_FRESH_POSITION or self._coordinator.direction == 0:
+        if not self._runs_since(since) or age > STOP_FRESH_POSITION or self._coordinator.direction is Direction.NONE:
             _LOGGER.debug(
                 "%s: stop dropped: no fresh run (position %.1f s old, direction %s)",
                 self._name,
@@ -374,7 +379,7 @@ class Door:
             return False
         position = self._coordinator.position or 0.0  # set: it changed since `since`
         speed = max(self._coordinator.speed or 0.0, STOP_MIN_SPEED)
-        expected = position + self._coordinator.direction * speed * (age + STOP_LATENCY)  # direction: +1/-1
+        expected = position + self._coordinator.direction * speed * (age + STOP_LATENCY)
         past_run_end = run_end is not None and (expected - run_end) * self._coordinator.direction > -STOP_END_MARGIN
         if past_run_end or not STOP_END_MARGIN < expected < 100 - STOP_END_MARGIN:
             _LOGGER.debug(

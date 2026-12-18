@@ -44,6 +44,7 @@ win.calls = [];
 win.events = [];
 win.api = [];
 win.answers = [];
+win.starts = [];
 win.app = [];
 
 const PAIR = "component.garage_door_ble.config";
@@ -63,8 +64,9 @@ let home;
 let options = {};
 
 /**
- * A fake Home Assistant: services and API calls are recorded; the pairing flow answers with `window.answers`,
- * else it pairs. With `app`, the companion app's messages are recorded in `window.app`.
+ * A fake Home Assistant: services and API calls are recorded; the pairing flow starts with `window.starts`,
+ * else a form, and answers with `window.answers`, else it pairs; `{ fail: message }` there rejects.
+ * With `app`, the companion app's messages are recorded in `window.app`.
  * @param {Home} value
  * @returns {Hass}
  */
@@ -77,8 +79,12 @@ const hass = (value) => ({
   callApi: async (method, path, data) => {
     win.api.push({ method, path, data: data ?? null });
     if (method === "DELETE") return null;
-    if (path === "config/config_entries/flow") return { type: "form", step_id: "pair", flow_id: "f1", errors: null };
-    return win.answers.shift() ?? { type: "abort", reason: "paired" };
+    const answer =
+      path === "config/config_entries/flow"
+        ? (win.starts.shift() ?? { type: "form", step_id: "pair", flow_id: "f1", errors: null })
+        : (win.answers.shift() ?? { type: "abort", reason: "paired" });
+    if (typeof answer === "object" && answer !== null && "fail" in answer) throw new Error(String(answer.fail));
+    return answer;
   },
   callWS: async () => ({ resources: RESOURCES }),
   ...(options.app
@@ -112,4 +118,5 @@ function update(states) {
 }
 
 win.mount = mount;
+win.fakeHass = () => hass(home);
 win.update = update;

@@ -18,7 +18,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import DriveConfigEntry
-from .coordinator import DriveCoordinator
+from .coordinator import Direction, DriveCoordinator
 from .door import Command, Door
 from .entity import DriveEntity
 
@@ -57,11 +57,11 @@ class DriveCover(DriveEntity, CoverEntity):
 
     @property
     def is_opening(self) -> bool:
-        return self._door.direction > 0
+        return self._door.direction is Direction.OPENING
 
     @property
     def is_closing(self) -> bool:
-        return self._door.direction < 0
+        return self._door.direction is Direction.CLOSING
 
     async def async_open_cover(self, **kwargs: Any) -> None:
         await self._door.async_command(Command.OPEN)
