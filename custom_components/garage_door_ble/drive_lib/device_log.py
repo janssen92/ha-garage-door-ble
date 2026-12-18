@@ -50,6 +50,8 @@ LOG_TAG_NAMES: dict[int, str] = {
 # Product-specific subclasses like SupraMaticH4ServiceData add further
 # meanings for wire bytes 18+ for their own product, NOT reproduced here -
 # unmapped wire bytes are simply absent from this dict.
+SERVICE_OPERATING_HOURS = 1
+SERVICE_COMPLETE_CYCLES = 7
 SERVICE_TYPE_NAMES: dict[int, str] = {
     0: "PowerOnZaehler",
     1: "Betriebsstunden",

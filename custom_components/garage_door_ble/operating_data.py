@@ -21,13 +21,15 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .const import OPERATING_DATA_AFTER_RUN, OPERATING_DATA_INTERVAL, OPERATING_DATA_MAX_AGE, OPERATING_DATA_RETRY
 from .controller import DriveBusy, DriveController
 from .coordinator import DriveCoordinator
-from .drive_lib.device_log import LOG_TAG_NAMES, log_timestamp_to_datetime, parse_log_fields
+from .drive_lib.device_log import (
+    LOG_TAG_NAMES,
+    SERVICE_COMPLETE_CYCLES,
+    SERVICE_OPERATING_HOURS,
+    log_timestamp_to_datetime,
+    parse_log_fields,
+)
 
 _LOGGER = logging.getLogger(__name__)
-
-# drive_lib.device_log.SERVICE_TYPE_NAMES
-SERVICE_OPERATING_HOURS = 1
-SERVICE_CYCLES = 7  # complete door cycles
 
 # Options of the "last event" sensor: the log tags, lower case.
 EVENTS = [name.lower() for name in LOG_TAG_NAMES.values()]
@@ -62,7 +64,7 @@ def operating_data(
         )
     return OperatingData(
         operating_hours=service.get(SERVICE_OPERATING_HOURS),
-        cycles=service.get(SERVICE_CYCLES),
+        cycles=service.get(SERVICE_COMPLETE_CYCLES),
         last_event=last_event,
     )
 
@@ -86,15 +88,15 @@ class OperatingDataCoordinator(DataUpdateCoordinator[OperatingData]):
         self._advertisement = advertisement
         self._controller = controller
         self._was_moving = False
-        self._cancel_after_run: CALLBACK_TYPE | None = None  # the next extra read
+        self._cancel_extra_read: CALLBACK_TYPE | None = None
         self._retrying = False
-        self._read_at = 0.0  # time.monotonic() of the last successful read
+        self._last_read_monotonic = 0.0
 
     async def _async_update_data(self) -> OperatingData:
-        if self._may_run():  # also the hourly read: its connection may make the drive drop a stop
+        if self._may_run():
             self._read_later(OPERATING_DATA_AFTER_RUN)
-            if self.data is not None and time.monotonic() - self._read_at < OPERATING_DATA_MAX_AGE:
-                return self.data
+            if (recent := self._recent_data()) is not None:
+                return recent
             raise UpdateFailed("the door may be running")
         retrying, self._retrying = self._retrying, False
         try:
@@ -103,12 +105,18 @@ class OperatingDataCoordinator(DataUpdateCoordinator[OperatingData]):
             if not retrying:  # once: the proxy may not be connected yet, or a command came first
                 self._read_later(OPERATING_DATA_RETRY if not isinstance(exc, DriveBusy) else OPERATING_DATA_AFTER_RUN)
                 self._retrying = True
-            if self.data is not None and time.monotonic() - self._read_at < OPERATING_DATA_MAX_AGE:
+            if (recent := self._recent_data()) is not None:
                 _LOGGER.debug("%s: keeping the last values: %s", self.name, exc)
-                return self.data  # the values are not wrong, only older
+                return recent
             raise UpdateFailed(str(exc)) from exc
-        self._read_at = time.monotonic()
+        self._last_read_monotonic = time.monotonic()
         return operating_data(service, log, self.data)
+
+    def _recent_data(self) -> OperatingData | None:
+        """Not wrong, only older: kept over a gap rather than shown as unavailable."""
+        if self.data is not None and time.monotonic() - self._last_read_monotonic < OPERATING_DATA_MAX_AGE:
+            return self.data
+        return None
 
     @callback
     def async_start(self) -> CALLBACK_TYPE:
@@ -127,7 +135,7 @@ class OperatingDataCoordinator(DataUpdateCoordinator[OperatingData]):
     def _async_on_advertisement(self) -> None:
         moving = self._may_run()
         if moving:
-            self._cancel_timer()  # the run goes on: read once it is over
+            self._cancel_timer()
         elif self._was_moving:
             self._retrying = False
             self._read_later(OPERATING_DATA_AFTER_RUN)
@@ -143,17 +151,17 @@ class OperatingDataCoordinator(DataUpdateCoordinator[OperatingData]):
 
     def _read_later(self, delay: float) -> None:
         self._cancel_timer()
-        self._cancel_after_run = async_call_later(self.hass, delay, self._async_read_now)
+        self._cancel_extra_read = async_call_later(self.hass, delay, self._async_read_now)
 
     @callback
     def _async_read_now(self, _now: datetime) -> None:
-        self._cancel_after_run = None
-        if self._may_run():  # a new run, or it may be one: not now
+        self._cancel_extra_read = None
+        if self._may_run():
             self._read_later(OPERATING_DATA_AFTER_RUN)
             return
         self.entry.async_create_background_task(self.hass, self.async_refresh(), f"{self.name} extra read")
 
     def _cancel_timer(self) -> None:
-        if self._cancel_after_run is not None:
-            self._cancel_after_run()
-            self._cancel_after_run = None
+        if self._cancel_extra_read is not None:
+            self._cancel_extra_read()
+            self._cancel_extra_read = None
