@@ -17,6 +17,7 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 from enum import StrEnum
+from typing import overload
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -73,8 +74,8 @@ class Command(StrEnum):
 
 class Decision(StrEnum):
     SEND = "send"
-    IGNORE = "ignore"  # already there - nothing to do, no error
-    REJECT = "reject"  # makes no sense now - tell the user
+    IGNORE = "ignore"
+    REJECT = "reject"
 
 
 CHANNEL = {
@@ -239,9 +240,7 @@ class Door:
             return
         if decision is Decision.REJECT:
             raise _error(reject_reason(self.state, self._coordinator.product_class))
-        sending = await self._async_send(command)
-        assert sending is not None  # nothing to say no
-        start, acknowledged = sending
+        start, acknowledged = await self._async_send(command)
         latest = start
         # Unacknowledged, the drive most likely dropped it (seen live): no need to wait long.
         retry_after = START_RETRY_AFTER if acknowledged else START_RETRY_UNACKNOWLEDGED
@@ -261,6 +260,12 @@ class Door:
 
     def _is_current(self, command: Command, start: float) -> bool:
         return self._command is command and self._command_start == start
+
+    @overload
+    async def _async_send(self, command: Command) -> tuple[float, bool]: ...
+
+    @overload
+    async def _async_send(self, command: Command, still_wanted: Callable[[], bool]) -> tuple[float, bool] | None: ...
 
     async def _async_send(
         self, command: Command, still_wanted: Callable[[], bool] | None = None

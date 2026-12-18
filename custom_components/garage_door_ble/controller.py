@@ -236,14 +236,12 @@ async def _async_read_retrying[T](
 ) -> T:
     """Reads change nothing on the drive, so a dropped link is simply tried again
     (live, the drive drops a request now and then, the next one goes through)."""
-    for attempt in range(1, READ_ATTEMPTS + 1):
+    for attempt in range(1, READ_ATTEMPTS):
         try:
             return await _async_connected(hass, address, name, exchange, within=BACKGROUND_TIMEOUT)
         except DriveDisconnected as exc:
-            if attempt == READ_ATTEMPTS:
-                raise
             _LOGGER.debug("%s: read attempt %s failed, trying again: %s", address, attempt, exc)
-    raise AssertionError("unreachable")  # pragma: no cover
+    return await _async_connected(hass, address, name, exchange, within=BACKGROUND_TIMEOUT)
 
 
 async def _async_in_background[T](
