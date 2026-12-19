@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -122,14 +123,21 @@ class OperatingDataCoordinator(DataUpdateCoordinator[OperatingData]):
     def async_start(self) -> CALLBACK_TYPE:
         """Reads once now, then after every finished run and hourly."""
         remove = self._advertisement.async_add_listener(self._async_on_advertisement)
+        # A shutdown does not unload the entry: a pending extra read must not outlive Home Assistant.
+        remove_on_stop = self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._async_on_hass_stop)
         self.entry.async_create_background_task(self.hass, self.async_refresh(), f"{self.name} first read")
 
         @callback
         def _stop() -> None:
             remove()
+            remove_on_stop()
             self._cancel_timer()
 
         return _stop
+
+    @callback
+    def _async_on_hass_stop(self, _event: Event) -> None:
+        self._cancel_timer()
 
     @callback
     def _async_on_advertisement(self) -> None:

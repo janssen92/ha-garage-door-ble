@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import datetime
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.typing import ConfigType
 
+from .blueprint import async_install_blueprint, async_register_blueprint_command
 from .card import async_register_card
 from .cleanup import async_remove_leftovers
 from .const import (
@@ -30,6 +33,8 @@ from .drive_lib import Credentials
 from .open_alarm import OpenAlarm, async_remove_stored
 from .operating_data import OperatingDataCoordinator
 from .scan import periodic_scan
+
+_LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -59,6 +64,11 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await async_register_card(hass)
+    async_register_blueprint_command(hass)
+    try:
+        await async_install_blueprint(hass)
+    except (OSError, HomeAssistantError) as exc:  # only the notifications need it, not the doors
+        _LOGGER.warning("Could not install the notification blueprint: %s", exc)
     return True
 
 

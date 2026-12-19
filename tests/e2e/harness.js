@@ -1,6 +1,7 @@
 // @ts-check
 // Puts the card on a page with a fake Home Assistant, for the browser tests.
 import "../../custom_components/garage_door_ble/frontend/garage-door-ble-card.js";
+import { AUTOMATION_ID } from "../../custom_components/garage_door_ble/frontend/garage-door-notify.js";
 
 /** @typedef {import("../../custom_components/garage_door_ble/frontend/garage-door-ble-card.js").Hass} Hass */
 /** @typedef {import("../../custom_components/garage_door_ble/frontend/garage-door-ble-card.js").EntityState} EntityState */
@@ -35,6 +36,7 @@ export function fakeHome(n, states, unpaired = []) {
     add(`sensor.tor_${i}_stufe`, "open_level", "closed", { since: null, acknowledged: false });
     add(`button.tor_${i}_lueften`, "ventilation", "unknown");
     add(`button.tor_${i}_quittieren`, "acknowledge_alarm", "unknown");
+    add(`event.tor_${i}_meldung`, "open_alarm", "unknown");
   }
   return { entities, devices, states: { ...all, ...states }, language: "de" };
 }
@@ -46,6 +48,7 @@ win.api = [];
 win.answers = [];
 win.starts = [];
 win.app = [];
+win.ws = [];
 
 const PAIR = "component.garage_door_ble.config";
 /** The integration's texts as `frontend/get_translations` sends them (an excerpt). */
@@ -78,6 +81,17 @@ const hass = (value) => ({
   },
   callApi: async (method, path, data) => {
     win.api.push({ method, path, data: data ?? null });
+    if (path === `config/automation/config/${AUTOMATION_ID}`) {
+      if (method === "POST") {
+        if (options.holdSave) await new Promise((resolve) => (win.releaseSave = () => resolve(null)));
+        options = { ...options, automation: data ?? {} };
+        return { result: "ok" };
+      }
+      // As Home Assistant's callApi rejects: 404 while there is none yet.
+      if (options.automation === "unreadable") throw { error: "Response error: 500", status_code: 500, body: null };
+      if (!options.automation) throw { error: "Response error: 404", status_code: 404, body: { message: "Resource not found" } };
+      return options.automation;
+    }
     if (method === "DELETE") return null;
     const answer =
       path === "config/config_entries/flow"
@@ -86,7 +100,23 @@ const hass = (value) => ({
     if (typeof answer === "object" && answer !== null && "fail" in answer) throw new Error(String(answer.fail));
     return answer;
   },
-  callWS: async () => ({ resources: RESOURCES }),
+  callWS: async (message) => {
+    win.ws.push(message);
+    if (options.failing?.includes(String(message["type"]))) throw { code: "unknown_error", message: "kaputt" };
+    switch (message["type"]) {
+      case "garage_door_ble/blueprint":
+        if (message["install"]) options = { ...options, blueprint: options.installs ?? "current" };
+        return { status: options.blueprint ?? "current", path: "garage_door_ble/tor_offen.yaml" };
+      case "lovelace/dashboards/list":
+        return (options.dashboards ?? []).map((url_path) => ({ url_path, mode: "storage" }));
+      case "lovelace/dashboards/create":
+        return { id: "d1", url_path: message["url_path"], mode: "storage" };
+      case "lovelace/config":
+        return message["url_path"] === "garage-doors" ? { strategy: { type: "custom:garage-door-ble" } } : { views: [] };
+      default:
+        return { resources: RESOURCES };
+    }
+  },
   ...(options.app
     ? { auth: { external: { config: { hasBarCodeScanner: 1 }, fireMessage: (message) => void win.app.push(message) } } }
     : {}),
@@ -110,6 +140,21 @@ function mount(n, config = {}, states = {}, mountOptions = {}) {
   document.getElementById("slot")?.replaceChildren(card);
 }
 
+/**
+ * The notification card alone.
+ * @param {number} n doors
+ * @param {Record<string, EntityState>} [states]
+ * @param {MountOptions} [mountOptions]
+ */
+function mountNotify(n, states = {}, mountOptions = {}) {
+  options = mountOptions;
+  card = /** @type {NonNullable<typeof card>} */ (document.createElement("garage-door-ble-notify-card"));
+  card.setConfig({ type: "custom:garage-door-ble-notify-card" });
+  home = fakeHome(n, states, options.unpaired);
+  card.hass = hass(home);
+  document.getElementById("slot")?.replaceChildren(card);
+}
+
 /** @param {Record<string, EntityState>} states changed states, as Home Assistant sends them */
 function update(states) {
   if (!card) throw new Error("mount first");
@@ -118,5 +163,10 @@ function update(states) {
 }
 
 win.mount = mount;
+win.mountNotify = mountNotify;
 win.fakeHass = () => hass(home);
 win.update = update;
+win.releaseSave = () => {};
+win.saveElsewhere = (automation) => {
+  options = { ...options, automation };
+};

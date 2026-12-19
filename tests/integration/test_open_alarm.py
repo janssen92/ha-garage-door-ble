@@ -366,7 +366,7 @@ async def test_removing_the_entry_removes_the_settings(
 
 type Blueprint = tuple[str, dict[str, list[ServiceCall]]]  # the door's alarm event, recorded service calls
 
-BLUEPRINT = Path(__file__).parents[2] / "blueprints" / "automation" / "garage_door_ble" / "tor_offen.yaml"
+BLUEPRINT = Path(__file__).parents[2] / "custom_components" / "garage_door_ble" / "blueprints" / "tor_offen.yaml"
 
 
 @pytest.fixture

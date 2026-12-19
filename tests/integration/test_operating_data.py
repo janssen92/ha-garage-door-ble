@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HassJob, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -454,3 +454,20 @@ async def test_a_deferred_read_does_not_revive_old_values(
             inject(hass, short_packet(position=40, moving=True, low_battery=step % 2 == 1))  # changed: reported
             await _later(hass, freezer, 20)
             assert state_of(hass, CYCLES).state == "unavailable"
+
+
+@pytest.mark.assumed("a pending extra read must not outlive Home Assistant: seen as a lingering timer in the tests")
+async def test_a_pending_read_ends_with_home_assistant(hass: HomeAssistant, entry_with_key: MockConfigEntry) -> None:
+    from homeassistant.util.async_ import get_scheduled_timer_handles
+
+    with patch(READ, AsyncMock(side_effect=BUSY)):
+        await _setup(hass, entry_with_key)
+
+    def pending() -> list[HassJob[..., object]]:
+        handles = get_scheduled_timer_handles(hass.loop)
+        jobs = [handle._args[-1] for handle in handles if handle._args and not handle.cancelled()]
+        return [job for job in jobs if isinstance(job, HassJob) and "_async_read_now" in repr(job)]
+
+    assert pending()  # the read after the busy drive
+    await hass.async_stop(force=True)
+    assert not pending()

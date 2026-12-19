@@ -27,6 +27,7 @@ import {
   texts,
 } from "../../custom_components/garage_door_ble/frontend/garage-door-ble-card.js";
 import { LIFT } from "../../custom_components/garage_door_ble/frontend/garage-door-art.js";
+import { NOTIFY_CARD_TYPE } from "../../custom_components/garage_door_ble/frontend/garage-door-notify.js";
 
 /** @typedef {import("../../custom_components/garage_door_ble/frontend/garage-door-ble-card.js").RegistryEntity} RegistryEntity */
 /** @typedef {import("../../custom_components/garage_door_ble/frontend/garage-door-ble-card.js").Door} Door */
@@ -56,6 +57,7 @@ const ENTITIES = Object.fromEntries([
   entity("number.tor_1_warnung", "d1", "warning_after"),
   entity("number.tor_1_alarm", "d1", "alarm_after"),
   entity("sensor.tor_1_zyklen", "d1", "cycles"),
+  entity("event.tor_1_meldung", "d1", "open_alarm"),
   entity("sensor.tor_1_unbekannt", "d1", "something_else"),
   entity("sensor.tor_10_position", "d10", "position"),
   entity("sensor.tor_2_position", "d2", "position"),
@@ -141,6 +143,7 @@ describe("findDoors", () => {
       warning_after: "number.tor_1_warnung",
       alarm_after: "number.tor_1_alarm",
       cycles: "sensor.tor_1_zyklen",
+      open_alarm: "event.tor_1_meldung",
     });
   });
 
@@ -664,7 +667,7 @@ describe("structureKey", () => {
 describe("dashboardConfig", () => {
   const [first] = fixtureDoors();
 
-  it("puts six doors per card with a logbook, and settings per door in a second tab", () => {
+  it("puts six doors per card with a logbook, and notifications and settings per door in a second tab", () => {
     /** @type {Door[]} */
     const others = Array.from({ length: 6 }, (_, i) => ({ deviceId: `e${i}`, entryId: null, name: `Tor ${i}`, entities: {} }));
     const config = dashboardConfig([first, ...others], texts("de"));
@@ -684,6 +687,7 @@ describe("dashboardConfig", () => {
       },
     ]);
     assert.deepEqual(config.views[1]?.["cards"], [
+      { type: `custom:${NOTIFY_CARD_TYPE}` },
       { type: "entities", title: "Tor 1: Tor-offen-Alarm", entities: ["number.tor_1_warnung", "number.tor_1_alarm"] },
       { type: "entities", title: "Tor 1: Betriebsdaten", entities: ["sensor.tor_1_zyklen"] },
     ]);
@@ -696,7 +700,7 @@ describe("dashboardConfig", () => {
       "number.tor_1_alarm": s("5", { friendly_name: "Alarm nach" }),
     };
     const cards = dashboardConfig([first], texts("de"), states).views[1]?.["cards"];
-    assert.deepEqual(/** @type {unknown[]} */ (cards)[0], {
+    assert.deepEqual(/** @type {unknown[]} */ (cards)[1], {
       type: "entities",
       title: "Tor 1: Tor-offen-Alarm",
       entities: [{ entity: "number.tor_1_warnung", name: "Warnung nach" }, "number.tor_1_alarm"],
@@ -718,6 +722,7 @@ describe("dashboardConfig", () => {
 
   it("says so when there are no doors", () => {
     assert.deepEqual(dashboardConfig([], en).views[0]?.["cards"], [{ type: "markdown", content: en.noDoors }]);
+    assert.deepEqual(dashboardConfig([], en).views[1]?.["cards"], []);
   });
 });
 

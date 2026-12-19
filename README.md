@@ -38,8 +38,10 @@ After pairing (QR code of the drive, directly in the setup dialog):
 - Ventilation position, light
 - Operating hours, door cycles, last event
 
-Notifications come from a blueprint: [`tor_offen.yaml`](blueprints/automation/garage_door_ble/tor_offen.yaml)
-(HA companion app and/or Telegram, with "acknowledge" and, if paired, "close" buttons and feedback).
+Notifications come from a blueprint: [`tor_offen.yaml`](custom_components/garage_door_ble/blueprints/tor_offen.yaml)
+(HA companion app and/or Telegram, with "acknowledge" and, if paired, "close" buttons and feedback). The integration
+puts it into `blueprints/automation/garage_door_ble/` itself and updates it with new versions, unless you changed it.
+The notification card sets up the automation from it, without YAML.
 
 ## Card and dashboard
 
@@ -68,7 +70,7 @@ card (phone), up to 6 otherwise. Texts follow the language of your user profile.
 page once (companion app: reset the frontend cache in its settings).
 
 A whole dashboard, built from the integration's devices: a tab with the card(s) and a logbook of the doors' events,
-and a tab with the alarm settings and operating data per door.
+and a tab with the notifications, the alarm settings and operating data per door.
 *Settings → Dashboards → Add dashboard → New dashboard from scratch*, then in its raw configuration editor:
 
 ```yaml
@@ -82,6 +84,11 @@ strategy:
 The card's look is set in the card's editor (or YAML). On the generated dashboard set it in the dashboard's
 editor instead: its cards are rebuilt from it and cannot be edited one by one (unless you take control, which
 turns the dashboard into a fixed copy).
+
+Notifications without YAML: the card `custom:garage-door-ble-notify-card` (on the dashboard at the top of the settings
+tab). Everyone sees whether notifications are on. Admins also see whether the blueprint and the garage dashboard are
+there, create what is missing with one click, and choose who gets notified (doors, phones with the HA app, Telegram
+chat, texts). It saves a normal automation from the blueprint, still editable in the automation editor.
 
 ## Privacy
 
