@@ -201,15 +201,17 @@ def from_stored(data: dict[str, Any] | None) -> tuple[AlarmSettings, AlarmState]
 
 
 def migrate_stored(version: int, data: dict[str, Any]) -> dict[str, Any]:
-    """Version 1 stored 0 for no repetition and named the sent alarms `alarms`."""
+    """Version 1 stored 0 for no repetition and named the sent alarms `alarms`.
+
+    Broken parts stay as they are, so that `from_stored` falls back to the defaults.
+    """
     if version >= 2:
         return data
-    settings = dict(data.get("settings", {}))
-    if settings.get("repeat") == 0:
-        settings["repeat"] = None
-    state = dict(data.get("state", {}))
-    if "alarms" in state:
-        state["alarms_sent"] = state.pop("alarms")
+    settings, state = data.get("settings", {}), data.get("state", {})
+    if isinstance(settings, dict) and settings.get("repeat") == 0:
+        settings = {**settings, "repeat": None}
+    if isinstance(state, dict) and "alarms" in state:
+        state = {"alarms_sent" if key == "alarms" else key: value for key, value in state.items()}
     return {**data, "settings": settings, "state": state}
 
 

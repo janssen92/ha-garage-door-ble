@@ -221,12 +221,17 @@ function adapterName(name) {
  */
 export function bluetoothNote(views, t) {
   if (views.some((view) => view.heard)) return null;
-  const path = views.find((view) => view.bluetooth !== null)?.bluetooth;
-  if (!path) return null;
-  if (path.reach === "no_adapter") return t.bluetoothNone;
+  const paths = views.flatMap((view) => (view.bluetooth === null ? [] : [view.bluetooth]));
+  const first = paths[0];
+  if (!first) return null;
+  // The adapters are those of Home Assistant, the same for every door.
+  if (first.reach === "no_adapter") return t.bluetoothNone;
   /** @param {string[]} adapters */
-  const list = (adapters) => adapters.map(adapterName).join(", ");
-  return path.reach === "not_heard" ? t.bluetoothNotHeard(list(path.adapters)) : t.bluetoothHeard(list(path.heardBy));
+  const list = (adapters) => [...new Set(adapters.map(adapterName))].sort().join(", ");
+  const hearing = paths.filter((path) => path.reach === "heard");
+  if (hearing.length === 0) return t.bluetoothNotHeard(list(first.adapters));
+  const heardBy = list(hearing.flatMap((path) => path.heardBy));
+  return hearing.length === paths.length ? t.bluetoothHeard(heardBy) : t.bluetoothSomeHeard(heardBy);
 }
 
 /**

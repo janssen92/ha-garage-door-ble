@@ -192,6 +192,11 @@ def test_version_1_data_is_migrated() -> None:
     assert migrate_stored(2, old) == old
 
 
+@pytest.mark.parametrize("broken", [None, [], "x", 3])
+def test_broken_version_1_data_gives_the_defaults(broken: object) -> None:
+    assert from_stored(migrate_stored(1, {"settings": broken, "state": broken})) == (AlarmSettings(), AlarmState())
+
+
 # -- in Home Assistant -------------------------------------------------------------------
 
 

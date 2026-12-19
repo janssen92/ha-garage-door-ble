@@ -323,6 +323,17 @@ describe("bluetoothNote", () => {
     assert.equal(bluetoothNote([path("heard", ["a"], ["a"])], en), "a hears the doors, but they do not answer.");
   });
 
+  it("tells all doors heard from only some heard, whatever their order", () => {
+    const heard = path("heard", ["b", "a"], ["b"]);
+    const alsoHeard = path("heard", ["b", "a"], ["a"]);
+    const notHeard = path("not_heard", ["b", "a"], []);
+    assert.equal(bluetoothNote([heard, alsoHeard], de), "a, b hört die Tore, sie antworten aber nicht.");
+    const some = "b hört nur einen Teil der Tore, und keins antwortet.";
+    assert.equal(bluetoothNote([notHeard, heard], de), some);
+    assert.equal(bluetoothNote([heard, notHeard], de), some);
+    assert.equal(bluetoothNote([notHeard, heard], en), "b hears only some of the doors, and none answers.");
+  });
+
   it("says nothing without the sensor", () => {
     assert.equal(bluetoothNote([silent({ bluetooth: null })], de), null);
   });

@@ -38,6 +38,8 @@ export const TEXTS = {
     bluetoothNotHeard: (names) => `Bluetooth via ${names} is up, but it hears no door.`,
     /** @param {string} names */
     bluetoothHeard: (names) => `${names} hears the doors, but they do not answer.`,
+    /** @param {string} names */
+    bluetoothSomeHeard: (names) => `${names} hears only some of the doors, and none answers.`,
     level: { closed: "OK", ventilating: "Airing", open: "Open", warning: "Warning", alarm: "Alarm" },
     /** @param {number} minutes */
     since: (minutes) => `for ${minutes} min`,
@@ -157,6 +159,8 @@ export const TEXTS = {
     bluetoothNotHeard: (names) => `Bluetooth über ${names} ist verbunden, hört aber kein Tor.`,
     /** @param {string} names */
     bluetoothHeard: (names) => `${names} hört die Tore, sie antworten aber nicht.`,
+    /** @param {string} names */
+    bluetoothSomeHeard: (names) => `${names} hört nur einen Teil der Tore, und keins antwortet.`,
     level: { closed: "OK", ventilating: "Lüften", open: "Offen", warning: "Warnung", alarm: "Alarm" },
     /** @param {number} minutes */
     since: (minutes) => `seit ${minutes} min`,
