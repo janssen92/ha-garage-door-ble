@@ -664,7 +664,7 @@ async def test_short_run_is_over_when_it_is_over(hass: HomeAssistant, drive: Dri
     assert drive.channels == [CHANNEL_VENTILATION, CHANNEL_CLOSE]
 
 
-@pytest.mark.observed("docs/drive.md: Advertisement - no status packet after a run when it equals the one before")
+@pytest.mark.observed("docs/drive.md: Advertisement - no new status packet after a run to the ventilation position")
 async def test_ventilation_is_over_at_its_position(hass: HomeAssistant, drive: Drive) -> None:
     """Seen live: no status packet came after the run (the resting one equals
     the one before it, and Bluetooth only reports changes). The position alone

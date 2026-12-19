@@ -16,9 +16,9 @@ Other drives with BlueSecur may differ — reports welcome.
   "idle" at the end, without a single position in between. A full run took 18 s up and 22 s down.
 - **An idle status packet can come in the middle of a run**, between its positions, which go on right after. Only
   a position that stops changing ends a run.
-- **No status packet after a run when it equals the one before**: after a stop by channel 1, and after a run to the
-  ventilation position, the drive sent no "resting" status packet for many seconds (it may equal the one before the
-  run, and Bluetooth reports a repeated packet only once). The position alone has to end such a run.
+- **No new status packet after a stop, nor after a run to the ventilation position**: after a stop by channel 1, and
+  after a run to the ventilation position, the drive sent no "resting" status packet for many seconds (it may equal
+  the one before the run, and Bluetooth reports a repeated packet only once). The position alone has to end such a run.
 - With an active scan positions come several times a second, about 1-4 % apart, sometimes out of order (15 → 8 → 9).
 - Also advertised: whether an admin is paired, and two bits of unclear meaning: 0x10 (named protection in the
   app) and 0x20 (named "admins can be taught"). 0x20 was read as "pairing window open", but all paired drives here
