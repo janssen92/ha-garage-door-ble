@@ -10,7 +10,7 @@ import hashlib
 import logging
 from enum import Enum
 from pathlib import Path
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, TypedDict
 
 import probatio
 from homeassistant.components.websocket_api import async_register_command
@@ -27,6 +27,11 @@ _LOGGER = logging.getLogger(__name__)
 BUNDLED: Final = Path(__file__).parent / "blueprints" / "tor_offen.yaml"
 STORAGE_KEY: Final = f"{DOMAIN}.blueprint"
 STORAGE_VERSION: Final = 1
+
+
+class Stored(TypedDict, total=False):
+    sha256: str
+    reload_pending: bool
 
 
 class BlueprintAction(Enum):
@@ -75,25 +80,30 @@ def _write(path: Path, data: bytes) -> None:
 
 
 async def async_install_blueprint(hass: HomeAssistant) -> BlueprintStatus:
-    store: Store[dict[str, str]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
-    stored = await store.async_load() or {}
+    store: Store[Stored] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+    stored: Stored = await store.async_load() or {}
     path = installed_path(hass)
     bundled = await hass.async_add_executor_job(BUNDLED.read_bytes)
     current = await hass.async_add_executor_job(_read, path)
     action = blueprint_action(current, bundled, stored.get("sha256"))
-    if action is BlueprintAction.KEEP:
+    if action is BlueprintAction.KEEP and not stored.get("reload_pending"):
         if current != bundled:
             _LOGGER.debug("Blueprint %s changed by the user, not updated", path)
         return blueprint_status(current, bundled)
     if action is BlueprintAction.WRITE:
         await hass.async_add_executor_job(_write, path, bundled)
         _LOGGER.info("Blueprint installed: %s", path)
+        current = bundled
+    if action is not BlueprintAction.KEEP:
+        # The hash alone cannot tell a failed reload: a deleted file is written back under the same hash.
+        await store.async_save({**stored, "reload_pending": True})
     if "automation" in hass.config.components:
         # Automations built from a blueprint keep the version they were loaded with until reloaded. Home Assistant
-        # restarts only those whose config changed. Recorded only after it: a failed reload is tried again.
+        # restarts only those whose config changed.
         await hass.services.async_call("automation", "reload", blocking=True)
-    await store.async_save({"sha256": sha256(bundled)})
-    return "current"
+    written = sha256(bundled) if action is not BlueprintAction.KEEP else stored.get("sha256")
+    await store.async_save({"sha256": written} if written is not None else {})
+    return blueprint_status(current, bundled)
 
 
 @callback

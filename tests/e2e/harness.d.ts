@@ -15,6 +15,10 @@ interface MountOptions {
   blueprint?: "current" | "missing" | "modified";
   /** Notification card: URL paths of the storage dashboards; "garage-doors" is the strategy's. */
   dashboards?: string[];
+  /** Notification card: what installing the blueprint answers (default "current"). */
+  installs?: "current" | "modified";
+  /** Notification card: saving the automation waits for `releaseSave()`. */
+  holdSave?: boolean;
   /** WebSocket message types that fail. */
   failing?: string[];
 }
@@ -33,6 +37,8 @@ interface Window {
   update(states: Record<string, EntityState>): void;
   /** Notification card: the automation as another tab saved it. */
   saveElsewhere(automation: Record<string, unknown>): void;
+  /** Notification card: lets a held save finish. */
+  releaseSave(): void;
   fakeHass(): Hass;
   /** What a test's fake camera saw. */
   scan?: { formats?: string[]; constraints?: MediaStreamConstraints; detections: number };

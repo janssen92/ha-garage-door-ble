@@ -89,7 +89,7 @@ export function inputProblem(input) {
 
 /**
  * The automation to save. Empty texts are left out, so the blueprint's defaults apply; what the user set in the
- * editor (name, description, mode …) is kept.
+ * editor (name, description, mode, inputs of a changed blueprint …) is kept.
  * @param {NotifyInput} input
  * @param {NotifyTexts} t
  * @param {Record<string, unknown> | null} [existing]
@@ -98,6 +98,7 @@ export function inputProblem(input) {
 export function automationConfig(input, t, existing = null) {
   /** @type {Record<string, unknown>} */
   const blueprintInput = {
+    ...record(record(existing?.["use_blueprint"])?.["input"]),
     doors: input.doors,
     mobile_devices: input.mobile_devices,
     telegram_chat: input.telegram_chat.trim(),
@@ -105,6 +106,7 @@ export function automationConfig(input, t, existing = null) {
   for (const name of TEXT_INPUTS) {
     const text = input[name]?.trim();
     if (text) blueprintInput[name] = text;
+    else delete blueprintInput[name];
   }
   return {
     ...existing,
@@ -112,6 +114,19 @@ export function automationConfig(input, t, existing = null) {
     description: existing?.["description"] ?? t.description,
     use_blueprint: { path: BLUEPRINT_PATH, input: blueprintInput },
   };
+}
+
+/**
+ * The install keeps a blueprint file that appeared since the status was read: it answers "modified" then.
+ * @param {unknown} result
+ * @param {NotifyTexts} t
+ * @returns {string}
+ */
+export function installMessage(result, t) {
+  const status = record(result)?.["status"];
+  if (status === "current") return t.created;
+  if (status === "modified") return t.kept;
+  return t.failed(String(status));
 }
 
 /**
@@ -403,14 +418,13 @@ export function defineNotify() {
       );
     }
 
-    /** @param {() => Promise<unknown>} action @param {string} done */
-    async _run(action, done) {
+    /** @param {() => Promise<string>} action resolves to the message */
+    async _run(action) {
       this._busy = true;
       this._message = null;
       this._render();
       try {
-        await action();
-        this._message = done;
+        this._message = await action();
       } catch (error) {
         this._message = this._t.failed(errorText(error));
       }
@@ -423,7 +437,7 @@ export function defineNotify() {
       const hass = /** @type {NotifyHass} */ (this._hass);
       const t = this._t;
       if (what === "blueprint") {
-        void this._run(() => hass.callWS({ type: `${PLATFORM}/blueprint`, install: true }), t.created);
+        void this._run(async () => installMessage(await hass.callWS({ type: `${PLATFORM}/blueprint`, install: true }), t));
         return;
       }
       void this._run(async () => {
@@ -440,7 +454,8 @@ export function defineNotify() {
           if (created?.["id"] !== undefined) await hass.callWS({ type: "lovelace/dashboards/delete", dashboard_id: created["id"] });
           throw error;
         }
-      }, t.dashboardCreated);
+        return t.dashboardCreated;
+      });
     }
 
     _save() {
@@ -452,8 +467,9 @@ export function defineNotify() {
       const config = automationConfig(input, this._t, saved === "none" ? null : saved);
       void this._run(async () => {
         await hass.callApi("POST", `config/automation/config/${AUTOMATION_ID}`, config);
-        this._edited = false;
-      }, this._t.saved);
+        if (this._input === input) this._edited = false;
+        return this._t.saved;
+      });
     }
 
     _render() {

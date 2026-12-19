@@ -83,6 +83,7 @@ const hass = (value) => ({
     win.api.push({ method, path, data: data ?? null });
     if (path === `config/automation/config/${AUTOMATION_ID}`) {
       if (method === "POST") {
+        if (options.holdSave) await new Promise((resolve) => (win.releaseSave = () => resolve(null)));
         options = { ...options, automation: data ?? {} };
         return { result: "ok" };
       }
@@ -104,7 +105,7 @@ const hass = (value) => ({
     if (options.failing?.includes(String(message["type"]))) throw { code: "unknown_error", message: "kaputt" };
     switch (message["type"]) {
       case "garage_door_ble/blueprint":
-        if (message["install"]) options = { ...options, blueprint: "current" };
+        if (message["install"]) options = { ...options, blueprint: options.installs ?? "current" };
         return { status: options.blueprint ?? "current", path: "garage_door_ble/tor_offen.yaml" };
       case "lovelace/dashboards/list":
         return (options.dashboards ?? []).map((url_path) => ({ url_path, mode: "storage" }));
@@ -165,6 +166,7 @@ win.mount = mount;
 win.mountNotify = mountNotify;
 win.fakeHass = () => hass(home);
 win.update = update;
+win.releaseSave = () => {};
 win.saveElsewhere = (automation) => {
   options = { ...options, automation };
 };

@@ -181,6 +181,30 @@ test("an untouched form shows what was saved elsewhere; an edited one keeps the 
   expect(errors).toEqual([]);
 });
 
+test("a blueprint file kept by the install is not reported as installed", async ({ page }) => {
+  const errors = await mount(page, { blueprint: "missing", installs: "modified" });
+  await card(page).locator('[data-create="blueprint"]').click();
+  await expect(card(page).locator(".message")).toHaveText("Dort liegt schon eine andere Blueprint-Datei. Sie bleibt unverändert.");
+  expect(errors).toEqual([]);
+});
+
+test("an edit made while saving is kept", async ({ page }) => {
+  const errors = await mount(page, { holdSave: true });
+  const form = card(page).locator("ha-form");
+  const data = () => form.evaluate((form) => /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (form))["data"]);
+  /** @param {Record<string, unknown>} value */
+  const edit = (value) => form.evaluate((form, value) => form.dispatchEvent(new CustomEvent("value-changed", { detail: { value } })), value);
+  await edit({ doors: ["event.tor_1_meldung"], mobile_devices: [], telegram_chat: "1" });
+  await card(page).locator("[data-save]").click();
+  await expect.poll(() => page.evaluate(() => window.api.filter((call) => call.method === "POST").length)).toBe(1);
+  const later = { doors: ["event.tor_1_meldung"], mobile_devices: [], telegram_chat: "2" };
+  await edit(later);
+  await page.evaluate(() => window.releaseSave());
+  await expect(card(page).locator(".message")).toHaveText("Gespeichert.");
+  await expect.poll(data).toEqual(later);
+  expect(errors).toEqual([]);
+});
+
 test("the card tells Home Assistant its size and its stub", async ({ page }) => {
   await mount(page);
   const hooks = await page.evaluate(() => {

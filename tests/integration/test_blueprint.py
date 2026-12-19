@@ -18,6 +18,7 @@ from custom_components.garage_door_ble.blueprint import (
     BUNDLED,
     STORAGE_KEY,
     BlueprintAction,
+    async_install_blueprint,
     blueprint_action,
     blueprint_status,
     installed_path,
@@ -116,8 +117,15 @@ async def test_an_adopted_blueprint_reloads_the_automations(hass: HomeAssistant,
     assert hass_storage[STORAGE_KEY]["data"] == {"sha256": sha(OURS)}
 
 
-async def test_a_failed_reload_is_tried_again_on_the_next_start(
-    hass: HomeAssistant, hass_storage: dict[str, Any]
+@pytest.mark.parametrize(
+    ("installed", "written"),
+    [
+        (OLD, sha(OLD)),  # an update
+        (None, sha(OURS)),  # deleted by the user: written back under the same hash
+    ],
+)
+async def test_a_failed_reload_is_tried_again_on_the_next_install(
+    hass: HomeAssistant, hass_storage: dict[str, Any], installed: bytes | None, written: str
 ) -> None:
     hass.config.components.add("automation")
 
@@ -127,12 +135,19 @@ async def test_a_failed_reload_is_tried_again_on_the_next_start(
     hass.services.async_register("automation", "reload", fail)
     path = installed_path(hass)
     path.parent.mkdir(parents=True)
-    path.write_bytes(OLD)
-    hass_storage[STORAGE_KEY] = {"version": 1, "key": STORAGE_KEY, "data": {"sha256": sha(OLD)}}
+    if installed is not None:
+        path.write_bytes(installed)
+    hass_storage[STORAGE_KEY] = {"version": 1, "key": STORAGE_KEY, "data": {"sha256": written}}
     await _setup(hass)
     assert path.read_bytes() == OURS
-    assert hass_storage[STORAGE_KEY]["data"] == {"sha256": sha(OLD)}
-    assert blueprint_action(OURS, OURS, sha(OLD)) is BlueprintAction.ADOPT
+
+    hass.services.async_remove("automation", "reload")
+    reloads = async_mock_service(hass, "automation", "reload")
+    assert await async_install_blueprint(hass) == "current"
+    assert len(reloads) == 1
+    assert hass_storage[STORAGE_KEY]["data"] == {"sha256": sha(OURS)}
+    assert await async_install_blueprint(hass) == "current"
+    assert len(reloads) == 1
 
 
 @pytest.mark.parametrize(("current", "status"), [(None, "missing"), (OURS, "current"), (OLD, "modified")])

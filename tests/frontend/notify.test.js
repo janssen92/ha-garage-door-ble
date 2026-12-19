@@ -11,6 +11,7 @@ import {
   errorText,
   inputProblem,
   inputsOf,
+  installMessage,
   dashboardState,
   isGarageDashboard,
   newDashboard,
@@ -105,6 +106,24 @@ describe("automationConfig", () => {
     assert.equal(config["mode"], "queued");
     assert.equal(config["id"], AUTOMATION_ID);
     assert.deepEqual(config["use_blueprint"], { path: BLUEPRINT_PATH, input: { doors: DOORS, mobile_devices: [], telegram_chat: "1" } });
+  });
+
+  it("keeps inputs a changed blueprint added and drops a text the user cleared", () => {
+    const existing = { use_blueprint: { path: BLUEPRINT_PATH, input: { quiet_hours: "22:00", text_alarm: "Old", doors: ["x"] } } };
+    const config = automationConfig({ doors: DOORS, mobile_devices: [], telegram_chat: "1", text_alarm: " " }, en, existing);
+    assert.deepEqual(config["use_blueprint"], {
+      path: BLUEPRINT_PATH,
+      input: { quiet_hours: "22:00", doors: DOORS, mobile_devices: [], telegram_chat: "1" },
+    });
+  });
+});
+
+describe("installMessage", () => {
+  it("confirms only an installed blueprint", () => {
+    assert.equal(installMessage({ status: "current" }, de), de.created);
+    assert.equal(installMessage({ status: "modified" }, de), de.kept);
+    assert.equal(installMessage({ status: "missing" }, en), en.failed("missing"));
+    assert.equal(installMessage(null, en), en.failed("undefined"));
   });
 });
 
