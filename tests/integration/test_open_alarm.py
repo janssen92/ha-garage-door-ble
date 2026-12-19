@@ -18,6 +18,7 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed, async_mock_service
 
 from custom_components.garage_door_ble.open_alarm import (
+    STORAGE_VERSION,
     AlarmEvent,
     AlarmSettings,
     AlarmState,
@@ -27,6 +28,7 @@ from custom_components.garage_door_ble.open_alarm import (
     advance,
     from_stored,
     level,
+    migrate_stored,
     next_deadline,
     to_stored,
 )
@@ -121,7 +123,7 @@ def test_after_a_restart_only_one_message_no_burst() -> None:
 
 
 def test_no_repetition() -> None:
-    settings = AlarmSettings(repeat=0)
+    settings = AlarmSettings(repeat=None)
     state, seen = run([(0, 100), (120, 100), (300, 100), (10_000, 100)], settings)
     assert [event for _, event in seen] == [E.WARNING, E.ALARM]
     assert next_deadline(state, 10_000, settings) is None
@@ -162,8 +164,8 @@ def test_next_deadline() -> None:
     open_ = AlarmState(phase=Phase.OPEN, since=0)
     assert next_deadline(open_, 0, S) == 120
     assert next_deadline(open_, 120, S) == 300
-    assert next_deadline(AlarmState(phase=Phase.OPEN, since=0, warned=True, alarms=1), 300, S) == 600
-    acknowledged = AlarmState(phase=Phase.OPEN, since=0, warned=True, alarms=1, acknowledged=True)
+    assert next_deadline(AlarmState(phase=Phase.OPEN, since=0, warned=True, alarms_sent=1), 300, S) == 600
+    acknowledged = AlarmState(phase=Phase.OPEN, since=0, warned=True, alarms_sent=1, acknowledged=True)
     assert next_deadline(acknowledged, 300, S) is None
     assert next_deadline(acknowledged, 100, S) == 120  # the level still changes
     assert next_deadline(AlarmState(phase=Phase.VENTILATING, since=0), 0, S) == 120
@@ -178,6 +180,16 @@ def test_stored_round_trip_and_broken_data() -> None:
     assert from_stored(None) == (AlarmSettings(), AlarmState())
     assert from_stored({"settings": {"nonsense": 1}}) == (AlarmSettings(), AlarmState())
     assert from_stored({"state": {"phase": "ajar"}}) == (AlarmSettings(), AlarmState())
+
+
+def test_version_1_data_is_migrated() -> None:
+    old = {"settings": {"repeat": 0, "warning_after": 60}, "state": {"phase": "open", "since": 5, "alarms": 2}}
+    settings, state = from_stored(migrate_stored(1, old))
+    assert settings == AlarmSettings(repeat=None, warning_after=60)
+    assert state == AlarmState(Phase.OPEN, 5, alarms_sent=2)
+    repeating = {"settings": {"repeat": 600}, "state": {}}
+    assert from_stored(migrate_stored(1, repeating))[0] == AlarmSettings(repeat=600)
+    assert migrate_stored(2, old) == old
 
 
 # -- in Home Assistant -------------------------------------------------------------------
@@ -285,7 +297,7 @@ async def test_the_clock_survives_a_restart(
     no level, no message. Then the stored clock counts."""
     opened = dt_util.utcnow().timestamp() - 400  # alarm already due, not sent
     hass_storage[f"garage_door_ble.open_alarm.{entry_with_key.entry_id}"] = {
-        "version": 1,
+        "version": STORAGE_VERSION,
         "key": f"garage_door_ble.open_alarm.{entry_with_key.entry_id}",
         "data": to_stored(AlarmSettings(), AlarmState(Phase.OPEN, opened, warned=True)),
     }
@@ -307,7 +319,7 @@ async def test_closed_while_home_assistant_was_down(
 ) -> None:
     opened = dt_util.utcnow().timestamp() - 400
     hass_storage[f"garage_door_ble.open_alarm.{entry_with_key.entry_id}"] = {
-        "version": 1,
+        "version": STORAGE_VERSION,
         "key": f"garage_door_ble.open_alarm.{entry_with_key.entry_id}",
         "data": to_stored(AlarmSettings(), AlarmState(Phase.OPEN, opened, warned=True)),
     }
@@ -351,11 +363,37 @@ async def test_a_drive_out_of_reach_has_no_level(
     assert state_of(hass, event_id).attributes["event_type"] == "alarm"
 
 
+async def test_version_1_store_is_migrated_on_load(
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, hass_storage: dict[str, Any]
+) -> None:
+    key = f"garage_door_ble.open_alarm.{entry_with_key.entry_id}"
+    hass_storage[key] = {"version": 1, "key": key, "data": {"settings": {"repeat": 0}, "state": {}}}
+    await setup(hass, entry_with_key)
+    assert entry_with_key.runtime_data.open_alarm.settings.repeat is None
+    assert float(state_of(hass, entity_id(hass, "number", "repeat")).state) == 0
+
+
+async def test_zero_minutes_turn_repetition_off(
+    hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    await setup(hass, entry_with_key)
+    repeat_id = entity_id(hass, "number", "repeat")
+    assert float(state_of(hass, repeat_id).state) == 5
+
+    await hass.services.async_call("number", "set_value", {"entity_id": repeat_id, "value": 0}, blocking=True)
+    assert entry_with_key.runtime_data.open_alarm.settings.repeat is None
+    assert float(state_of(hass, repeat_id).state) == 0
+
+    await hass.services.async_call("number", "set_value", {"entity_id": repeat_id, "value": 3}, blocking=True)
+    assert entry_with_key.runtime_data.open_alarm.settings.repeat == 180
+    assert float(state_of(hass, repeat_id).state) == 3
+
+
 async def test_removing_the_entry_removes_the_settings(
     hass: HomeAssistant, entry_with_key: MockConfigEntry, hass_storage: dict[str, Any]
 ) -> None:
     key = f"garage_door_ble.open_alarm.{entry_with_key.entry_id}"
-    hass_storage[key] = {"version": 1, "key": key, "data": to_stored(AlarmSettings(), AlarmState())}
+    hass_storage[key] = {"version": STORAGE_VERSION, "key": key, "data": to_stored(AlarmSettings(), AlarmState())}
     await setup(hass, entry_with_key)
     await hass.config_entries.async_remove(entry_with_key.entry_id)
     await hass.async_block_till_done()

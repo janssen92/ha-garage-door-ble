@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
@@ -30,7 +31,7 @@ class VentilationHintSwitch(DriveAlarmEntity, SwitchEntity):
         return self._alarm.settings.ventilation_hint
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        self._alarm.async_set_settings(ventilation_hint=True)
+        self._alarm.async_set_settings(replace(self._alarm.settings, ventilation_hint=True))
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        self._alarm.async_set_settings(ventilation_hint=False)
+        self._alarm.async_set_settings(replace(self._alarm.settings, ventilation_hint=False))
