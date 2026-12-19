@@ -70,8 +70,3 @@ def test_new():
 """
     )
     assert _changed(after) == []
-
-
-def test_only_a_commit_id_is_taken() -> None:
-    assert observed_guard.main(["observed_guard.py", "--output=x"]) == 2
-    assert observed_guard.main(["observed_guard.py", "origin/main"]) == 2

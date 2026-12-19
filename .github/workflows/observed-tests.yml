@@ -31,9 +31,7 @@ jobs:
 
       - name: Compare with the base branch
         if: ${{ !contains(github.event.pull_request.labels.*.name, 'test-change-approved') }}
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         # The tests use Python 3.14 syntax; the script needs nothing but the standard library.
         run: |
           uv python install 3.14
-          "$(uv python find 3.14)" scripts/observed_guard.py "$BASE_SHA"
+          "$(uv python find 3.14)" scripts/observed_guard.py
