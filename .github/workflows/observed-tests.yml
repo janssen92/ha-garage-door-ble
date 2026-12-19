@@ -1,0 +1,37 @@
+name: Observed tests
+
+# A test marked `observed` reproduces what a real drive did (AGENTS.md). A pull request that changes or removes
+# one fails here until the maintainer approves it with the label `test-change-approved`.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  unchanged:
+    name: observed tests unchanged
+    runs-on: ubuntu-latest
+    steps:
+      - name: Approved by the maintainer
+        if: contains(github.event.pull_request.labels.*.name, 'test-change-approved')
+        run: echo "::notice::Changes to observed tests approved (label test-change-approved)."
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        if: ${{ !contains(github.event.pull_request.labels.*.name, 'test-change-approved') }}
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install uv
+        if: ${{ !contains(github.event.pull_request.labels.*.name, 'test-change-approved') }}
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+
+      - name: Compare with the base branch
+        if: ${{ !contains(github.event.pull_request.labels.*.name, 'test-change-approved') }}
+        # The tests use Python 3.14 syntax; the script needs nothing but the standard library.
+        run: |
+          uv python install 3.14
+          "$(uv python find 3.14)" scripts/observed_guard.py

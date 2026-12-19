@@ -70,6 +70,7 @@ TABLE = {
     ("state", "command", "expected"),
     [(state, command, row[i]) for state, row in TABLE.items() for i, command in enumerate(COMMANDS)],
 )
+@pytest.mark.decided("ADR 0003: own state model")
 def test_decision_table(state: DoorState, command: Command, expected: Decision) -> None:
     assert decide(state, command) is expected
 
@@ -87,6 +88,7 @@ def test_decision_table(state: DoorState, command: Command, expected: Decision) 
         (50, None, False, DoorState.UNKNOWN),
     ],
 )
+@pytest.mark.decided("ADR 0003: own state model")
 def test_door_state(position: float | None, moving: bool | None, in_flight: bool, expected: DoorState) -> None:
     assert door_state(position, moving, in_flight) is expected
 
@@ -102,6 +104,7 @@ def test_door_state(position: float | None, moving: bool | None, in_flight: bool
         (DoorState.MOVING, 1, "door_moving"),
     ],
 )
+@pytest.mark.decided("ADR 0003: own state model")
 def test_reject_reason(state: DoorState, product_class: int | None, expected: str) -> None:
     assert reject_reason(state, product_class) == expected
 
@@ -193,6 +196,7 @@ async def _until(condition: Callable[[], bool]) -> None:
             await asyncio.sleep(0.01)
 
 
+@pytest.mark.observed("docs/drive.md: Channels - Open runs up, the run starts right after the command")
 async def test_open_sends_direction_and_waits_for_the_run(hass: HomeAssistant, drive: Drive) -> None:
     drive.at(0)
     await _settle(hass)
@@ -202,6 +206,7 @@ async def test_open_sends_direction_and_waits_for_the_run(hass: HomeAssistant, d
     assert state_of(hass, COVER).state == "opening"
 
 
+@pytest.mark.observed("docs/drive.md: Channels - Close runs down")
 async def test_close_from_partial(hass: HomeAssistant, drive: Drive) -> None:
     drive.at(40)
     await _settle(hass)
@@ -211,6 +216,7 @@ async def test_close_from_partial(hass: HomeAssistant, drive: Drive) -> None:
     assert state_of(hass, COVER).state == "closing"
 
 
+@pytest.mark.observed("docs/drive.md: Channels - Close during the closing run stops, Open on an open door does nothing")
 async def test_towards_where_it_already_is_sends_nothing(hass: HomeAssistant, drive: Drive) -> None:
     drive.at(0)
     await _settle(hass)
@@ -222,6 +228,7 @@ async def test_towards_where_it_already_is_sends_nothing(hass: HomeAssistant, dr
     assert drive.channels == []
 
 
+@pytest.mark.decided("ADR 0003: own state model")
 async def test_door_that_does_not_start_is_reported(hass: HomeAssistant, drive: Drive) -> None:
     drive.at(0)
     await _settle(hass)
@@ -231,6 +238,7 @@ async def test_door_that_does_not_start_is_reported(hass: HomeAssistant, drive: 
     assert state_of(hass, COVER).state == "closed"
 
 
+@pytest.mark.observed("docs/drive.md: Advertisement - passively a run shows only as status packets")
 async def test_run_without_positions_keeps_the_commands_direction(hass: HomeAssistant, drive: Drive) -> None:
     """Right after a restart a run may bring no positions at all, only the status
     packet (seen live: "closed" for 8 s of an opening run)."""
@@ -246,6 +254,7 @@ async def test_run_without_positions_keeps_the_commands_direction(hass: HomeAssi
     assert state_of(hass, COVER).state == "open"
 
 
+@pytest.mark.observed("docs/drive.md: Advertisement - passively, a run shows only as two status packets")
 async def test_a_run_confirmed_after_sending_shows_at_once(hass: HomeAssistant, drive: Drive) -> None:
     """The status packet that confirms the run may come only after sending ended, and no position after it."""
     drive.at(0)
@@ -258,6 +267,7 @@ async def test_a_run_confirmed_after_sending_shows_at_once(hass: HomeAssistant, 
     assert state_of(hass, COVER).state == "opening"
 
 
+@pytest.mark.decided("ADR 0003: own state model")
 async def test_once_the_positions_come_they_tell_the_direction(hass: HomeAssistant, drive: Drive) -> None:
     drive.at(50)
     await _settle(hass)
@@ -269,6 +279,7 @@ async def test_once_the_positions_come_they_tell_the_direction(hass: HomeAssista
     assert state_of(hass, COVER).state == "closing"
 
 
+@pytest.mark.observed("docs/drive.md: Channels - a command can be dropped, the door stands")
 async def test_a_command_not_taken_is_sent_once_more(hass: HomeAssistant, drive: Drive) -> None:
     """Seen live: the first "close" shortly after a run went out without error, the door stood."""
     drive.at(100)
@@ -281,6 +292,7 @@ async def test_a_command_not_taken_is_sent_once_more(hass: HomeAssistant, drive:
     assert state_of(hass, COVER).state == "closing"
 
 
+@pytest.mark.observed("docs/drive.md: Channels - without acknowledgement the command was dropped")
 async def test_an_unacknowledged_command_is_sent_again_soon(
     hass: HomeAssistant, drive: Drive, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -298,6 +310,7 @@ async def test_an_unacknowledged_command_is_sent_again_soon(
     assert state_of(hass, COVER).state == "closing"
 
 
+@pytest.mark.observed("docs/drive.md: Channels - Close during the closing run stops")
 async def test_an_acknowledged_command_is_not_sent_again_soon(
     hass: HomeAssistant, drive: Drive, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -314,6 +327,7 @@ async def test_an_acknowledged_command_is_not_sent_again_soon(
     assert drive.channels == [CHANNEL_CLOSE]
 
 
+@pytest.mark.observed("docs/drive.md: Channels - Close during the closing run stops")
 async def test_no_second_command_once_the_door_runs(hass: HomeAssistant, drive: Drive) -> None:
     """During the run the same channel would stop the door: checked right before it goes out."""
     drive.at(100)
@@ -328,6 +342,7 @@ async def test_no_second_command_once_the_door_runs(hass: HomeAssistant, drive: 
     assert drive.channels == [CHANNEL_CLOSE]
 
 
+@pytest.mark.decided("ADR 0003: own state model")
 async def test_no_second_command_without_fresh_news(hass: HomeAssistant, drive: Drive) -> None:
     """Without a fresh status packet it is not known that the door stands."""
     drive.at(100)
@@ -341,6 +356,7 @@ async def test_no_second_command_without_fresh_news(hass: HomeAssistant, drive: 
     assert drive.channels == [CHANNEL_CLOSE]
 
 
+@pytest.mark.decided("ADR 0003: own state model")
 async def test_failed_send_leaves_the_state_alone(hass: HomeAssistant, drive: Drive) -> None:
     drive.at(0)
     await _settle(hass)
@@ -353,6 +369,7 @@ async def test_failed_send_leaves_the_state_alone(hass: HomeAssistant, drive: Dr
     assert state_of(hass, COVER).state == "closed"
 
 
+@pytest.mark.observed("docs/drive.md: Channels - Close during the closing run stops")
 async def test_retry_after_an_unclear_failure_is_rejected(hass: HomeAssistant, drive: Drive) -> None:
     """The drive may have taken the command - a second "close" would stop the door."""
     drive.at(40)
@@ -370,6 +387,7 @@ async def test_retry_after_an_unclear_failure_is_rejected(hass: HomeAssistant, d
     assert drive.attempts == [CHANNEL_CLOSE]
 
 
+@pytest.mark.observed("docs/drive.md: Channels - Close during the closing run stops")
 async def test_retry_after_a_cancelled_send_is_rejected(hass: HomeAssistant, drive: Drive) -> None:
     """A cancelled service call (script restarted, automation stopped) may have
     sent the impulse already. A quick "close" again would stop the door."""
@@ -388,6 +406,7 @@ async def test_retry_after_a_cancelled_send_is_rejected(hass: HomeAssistant, dri
     assert drive.attempts == [CHANNEL_CLOSE]
 
 
+@pytest.mark.observed("docs/drive.md: Channels - Close during the closing run stops")
 async def test_second_press_while_sending_is_rejected(hass: HomeAssistant, drive: Drive) -> None:
     """A double click must not reach the drive: a second "close" stops the door."""
     drive.at(40)
@@ -407,6 +426,7 @@ async def test_second_press_while_sending_is_rejected(hass: HomeAssistant, drive
     assert drive.channels == [CHANNEL_CLOSE]
 
 
+@pytest.mark.observed("docs/drive.md: Advertisement - positions of a run need an active scan")
 async def test_a_command_starts_an_active_scan(hass: HomeAssistant, drive: Drive, active_scan: AsyncMock) -> None:
     """The run's positions are scan responses - and the stop needs them."""
     drive.at(0)
@@ -423,6 +443,7 @@ async def test_a_command_starts_an_active_scan(hass: HomeAssistant, drive: Drive
     assert active_scan.await_args_list[0].args[1] == RUN_SCAN_DURATION
 
 
+@pytest.mark.observed("docs/drive.md: Channels - impulse during a run: stop")
 async def test_stop_on_a_running_door(hass: HomeAssistant, drive: Drive) -> None:
     drive.at(60, moving=True)
     drive.at(55, moving=True)
@@ -431,6 +452,7 @@ async def test_stop_on_a_running_door(hass: HomeAssistant, drive: Drive) -> None
     assert drive.channels == [CHANNEL_IMPULSE]
 
 
+@pytest.mark.observed("docs/drive.md: Channels - impulse on a resting door runs")
 async def test_second_stop_does_not_restart_the_door(hass: HomeAssistant, drive: Drive) -> None:
     drive.at(60, moving=True)
     drive.at(55, moving=True)
@@ -450,6 +472,7 @@ async def test_second_stop_does_not_restart_the_door(hass: HomeAssistant, drive:
     assert drive.channels == [CHANNEL_IMPULSE]
 
 
+@pytest.mark.assumed("a late advertisement after the stop - not seen yet")
 async def test_late_position_after_a_stop_does_not_restart_the_door(hass: HomeAssistant, drive: Drive) -> None:
     """The last position may be advertised after the stop went out."""
     drive.at(60, moving=True)
@@ -462,6 +485,7 @@ async def test_late_position_after_a_stop_does_not_restart_the_door(hass: HomeAs
     assert drive.channels == [CHANNEL_IMPULSE]
 
 
+@pytest.mark.observed("docs/drive.md: Channels - impulse on a resting door runs; a command takes 2-4 s")
 async def test_stop_dropped_when_the_door_arrived_while_connecting(hass: HomeAssistant, drive: Drive) -> None:
     """Connecting takes seconds; an impulse on the door at its end would start it again."""
     drive.at(80, moving=True)
@@ -478,6 +502,7 @@ async def test_stop_dropped_when_the_door_arrived_while_connecting(hass: HomeAss
     assert drive.channels == []
 
 
+@pytest.mark.assumed("STOP_END_MARGIN is not measured")
 @pytest.mark.parametrize(("before", "last"), [(90, 97), (10, 3)])
 async def test_stop_dropped_close_to_the_end(hass: HomeAssistant, drive: Drive, before: float, last: float) -> None:
     drive.at(before, moving=True)
@@ -487,6 +512,7 @@ async def test_stop_dropped_close_to_the_end(hass: HomeAssistant, drive: Drive, 
     assert drive.channels == []
 
 
+@pytest.mark.assumed("the run speed is measured, the margin on it (STOP_MIN_SPEED, STOP_LATENCY) is not")
 async def test_stop_dropped_when_the_door_may_have_arrived_unseen(
     hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
 ) -> None:
@@ -503,6 +529,7 @@ async def test_stop_dropped_when_the_door_may_have_arrived_unseen(
     assert drive.channels == []
 
 
+@pytest.mark.assumed("the run speed is measured, the margin on it (STOP_MIN_SPEED, STOP_LATENCY) is not")
 async def test_an_almost_stale_position_is_extrapolated_far(
     hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
 ) -> None:
@@ -518,6 +545,7 @@ async def test_an_almost_stale_position_is_extrapolated_far(
     assert drive.channels == []
 
 
+@pytest.mark.assumed("review finding")
 async def test_stop_dropped_when_a_status_packet_hid_the_direction(hass: HomeAssistant, drive: Drive) -> None:
     """Review finding: the "moving" status packet after the run's positions
     resets the direction - unknown where the door goes, it may be about to
@@ -531,6 +559,7 @@ async def test_stop_dropped_when_a_status_packet_hid_the_direction(hass: HomeAss
     assert drive.channels == []
 
 
+@pytest.mark.assumed("review finding")
 async def test_a_late_position_of_the_run_before_confirms_no_command(hass: HomeAssistant, drive: Drive) -> None:
     """Review finding: the end position of the run before, coming in after a
     new command, goes the other way - it proves nothing: "not started". (Not
@@ -544,6 +573,7 @@ async def test_a_late_position_of_the_run_before_confirms_no_command(hass: HomeA
     assert drive.channels == [CHANNEL_CLOSE]
 
 
+@pytest.mark.assumed("extrapolation is not measured")
 async def test_a_fast_door_is_extrapolated_with_its_own_speed(
     hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
 ) -> None:
@@ -557,6 +587,7 @@ async def test_a_fast_door_is_extrapolated_with_its_own_speed(
     assert drive.channels == []
 
 
+@pytest.mark.assumed("STOP_FRESH_POSITION is not measured")
 async def test_stop_dropped_when_the_position_is_old(
     hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
 ) -> None:
@@ -569,6 +600,7 @@ async def test_stop_dropped_when_the_position_is_old(
     assert drive.channels == []
 
 
+@pytest.mark.observed("docs/drive.md: Channels - an impulse within ~2 s after Close was swallowed")
 async def test_stop_right_after_close_waits_for_the_run(hass: HomeAssistant, drive: Drive) -> None:
     drive.at(100)
     await _settle(hass)
@@ -586,6 +618,7 @@ async def test_stop_right_after_close_waits_for_the_run(hass: HomeAssistant, dri
     assert drive.channels == [CHANNEL_CLOSE, CHANNEL_IMPULSE]
 
 
+@pytest.mark.observed("docs/drive.md: Channels - impulse on a resting door runs")
 async def test_stop_without_a_confirmed_run_is_dropped(hass: HomeAssistant, drive: Drive) -> None:
     """An impulse on a resting door would start it."""
     drive.at(100)
@@ -601,6 +634,9 @@ async def test_stop_without_a_confirmed_run_is_dropped(hass: HomeAssistant, driv
     assert drive.channels == [CHANNEL_CLOSE, CHANNEL_CLOSE]  # no impulse
 
 
+@pytest.mark.observed(
+    "docs/drive.md: Channels - partial opening, docs/drive.md: Advertisement - ventilation position 11 %"
+)
 async def test_ventilation(hass: HomeAssistant, drive: Drive) -> None:
     drive.at(0)
     await _settle(hass)
@@ -613,6 +649,7 @@ async def test_ventilation(hass: HomeAssistant, drive: Drive) -> None:
     assert err.value.translation_key == "door_moving"
 
 
+@pytest.mark.decided("ADR 0003: own state model")
 async def test_short_run_is_over_when_it_is_over(hass: HomeAssistant, drive: Drive) -> None:
     """The ventilation run takes seconds - afterwards the door is free again."""
     drive.at(0)
@@ -627,6 +664,7 @@ async def test_short_run_is_over_when_it_is_over(hass: HomeAssistant, drive: Dri
     assert drive.channels == [CHANNEL_VENTILATION, CHANNEL_CLOSE]
 
 
+@pytest.mark.observed("docs/drive.md: Advertisement - no new status packet after a run to the ventilation position")
 async def test_ventilation_is_over_at_its_position(hass: HomeAssistant, drive: Drive) -> None:
     """Seen live: no status packet came after the run (the resting one equals
     the one before it, and Bluetooth only reports changes). The position alone
@@ -641,6 +679,7 @@ async def test_ventilation_is_over_at_its_position(hass: HomeAssistant, drive: D
     assert state_of(hass, COVER).state == "open"
 
 
+@pytest.mark.assumed("review finding")
 async def test_a_run_over_while_sending_still_counts(hass: HomeAssistant, drive: Drive) -> None:
     """Review finding: the first new position may already be the end - the
     command was taken, not "not started"."""
@@ -652,6 +691,7 @@ async def test_a_run_over_while_sending_still_counts(hass: HomeAssistant, drive:
     assert state_of(hass, COVER).state == "open"
 
 
+@pytest.mark.assumed("review finding")
 async def test_the_ventilation_end_is_forgotten_with_the_next_run(hass: HomeAssistant, drive: Drive) -> None:
     """Review finding: after ventilating, the remote control opens and closes -
     passing 11 % is no end then."""
@@ -666,6 +706,7 @@ async def test_the_ventilation_end_is_forgotten_with_the_next_run(hass: HomeAssi
     assert state_of(hass, COVER).state == "closing"
 
 
+@pytest.mark.decided("ADR 0003: own state model")
 async def test_a_run_without_status_is_over_at_the_end(hass: HomeAssistant, drive: Drive) -> None:
     drive.at(100)
     await _settle(hass)
@@ -677,6 +718,7 @@ async def test_a_run_without_status_is_over_at_the_end(hass: HomeAssistant, driv
     assert state_of(hass, COVER).state == "closed"
 
 
+@pytest.mark.decided("ADR 0003: own state model")
 async def test_passing_the_ventilation_position_is_no_end(hass: HomeAssistant, drive: Drive) -> None:
     drive.at(100)
     await _settle(hass)
@@ -687,6 +729,7 @@ async def test_passing_the_ventilation_position_is_no_end(hass: HomeAssistant, d
     assert state_of(hass, COVER).state == "closing"
 
 
+@pytest.mark.assumed("a lost moving status packet - not seen yet")
 async def test_one_position_change_after_a_resting_status_is_unclear(hass: HomeAssistant, drive: Drive) -> None:
     """The run's "moving" status may be lost: a second "close" would stop a
     closing door. Nor may a stop go out - the door may stand."""
@@ -703,6 +746,7 @@ async def test_one_position_change_after_a_resting_status_is_unclear(hass: HomeA
     assert state_of(hass, COVER).state == "closing"
 
 
+@pytest.mark.decided("ADR 0003: own state model")
 async def test_a_run_from_the_remote_control_has_no_old_direction(hass: HomeAssistant, drive: Drive) -> None:
     """After a close run, the remote control opens: until the first position
     the cover must not show "closing"."""
@@ -717,6 +761,7 @@ async def test_a_run_from_the_remote_control_has_no_old_direction(hass: HomeAssi
     assert state_of(hass, COVER).state != "closing"
 
 
+@pytest.mark.assumed("ventilation from above not tried on the drive yet")
 async def test_ventilation_from_above_closes(hass: HomeAssistant, drive: Drive) -> None:
     drive.at(100)
     await _settle(hass)
@@ -733,6 +778,7 @@ async def _light(hass: HomeAssistant, service: str) -> None:
     await hass.services.async_call("light", service, {"entity_id": LIGHT}, blocking=True)
 
 
+@pytest.mark.observed("docs/drive.md: Advertisement - the light has no state; docs/drive.md: Channels - Light toggles")
 async def test_light_is_a_switch_with_assumed_state(hass: HomeAssistant, drive: Drive) -> None:
     drive.at(0)
     await _settle(hass)
@@ -747,6 +793,7 @@ async def test_light_is_a_switch_with_assumed_state(hass: HomeAssistant, drive: 
     assert drive.channels == [CHANNEL_LIGHT, CHANNEL_LIGHT]
 
 
+@pytest.mark.observed("docs/drive.md: Channels - Light toggles")
 async def test_unacknowledged_light_is_reported_not_resent(hass: HomeAssistant, drive: Drive) -> None:
     """It toggles: sent again, a command carried out after all would be undone."""
     drive.at(0)
@@ -763,6 +810,7 @@ async def test_unacknowledged_light_is_reported_not_resent(hass: HomeAssistant, 
     assert state_of(hass, LIGHT).state == "off"
 
 
+@pytest.mark.assumed("a toggle may have gone out before the link broke")
 async def test_light_cut_off_while_sending_is_unknown(hass: HomeAssistant, drive: Drive) -> None:
     """The toggle may have gone out: the old state is no longer known, so either command goes out."""
     drive.at(0)
@@ -780,6 +828,7 @@ async def test_light_cut_off_while_sending_is_unknown(hass: HomeAssistant, drive
     assert state_of(hass, LIGHT).state == "off"
 
 
+@pytest.mark.observed("docs/drive.md: Channels - Light toggles")
 async def test_two_quick_light_commands_toggle_once(hass: HomeAssistant, drive: Drive) -> None:
     """Double click, or an automation and a user at once: both "on" must not
     each send a toggle - the light would be off, shown on."""
@@ -795,6 +844,7 @@ async def test_two_quick_light_commands_toggle_once(hass: HomeAssistant, drive: 
     assert state_of(hass, LIGHT).state == "on"
 
 
+@pytest.mark.observed("docs/drive.md: Channels - a run takes over the light")
 async def test_light_follows_a_run_and_goes_off_after_the_afterglow(
     hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
 ) -> None:
@@ -821,6 +871,7 @@ async def test_light_follows_a_run_and_goes_off_after_the_afterglow(
     assert drive.channels == []
 
 
+@pytest.mark.decided("ADR 0003: own state model")
 async def test_light_state_survives_a_restart(hass: HomeAssistant, entry_with_key: MockConfigEntry) -> None:
     mock_restore_cache(hass, [State(LIGHT, "on")])
     assert await hass.config_entries.async_setup(entry_with_key.entry_id)
@@ -829,6 +880,7 @@ async def test_light_state_survives_a_restart(hass: HomeAssistant, entry_with_ke
     assert state_of(hass, LIGHT).state == "on"
 
 
+@pytest.mark.observed("docs/drive.md: Channels - a run takes over the light")
 async def test_restored_light_goes_off_after_the_afterglow(
     hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer: FrozenDateTimeFactory
 ) -> None:
@@ -853,11 +905,13 @@ def _sm4_afterglow() -> MenuSetting:
 SM4_AFTERGLOW = _sm4_afterglow()
 
 
+@pytest.mark.assumed("menu 26 values besides 60 s not read on the drive")
 @pytest.mark.parametrize(("value", "seconds"), [(0, 0.0), (1, 30.0), (2, 60.0), (6, 600.0), (42, None), (None, None)])
 def test_afterglow_seconds(value: int | None, seconds: float | None) -> None:
     assert afterglow_seconds(SM4_AFTERGLOW, value) == seconds
 
 
+@pytest.mark.decided("read menu 26 instead of a fixed time")
 async def test_afterglow_is_read_from_the_drive_after_the_first_run(
     hass: HomeAssistant, drive: Drive, freezer: FrozenDateTimeFactory
 ) -> None:
@@ -892,6 +946,7 @@ async def test_afterglow_is_read_from_the_drive_after_the_first_run(
     read.assert_awaited_once()
 
 
+@pytest.mark.decided("read menu 26 instead of a fixed time")
 async def test_failed_afterglow_read_is_retried_after_the_next_run(hass: HomeAssistant, drive: Drive) -> None:
     read = AsyncMock(side_effect=[HomeAssistantError("out of range"), {SM4_AFTERGLOW.menu_group: 1}])
     with patch("custom_components.garage_door_ble.controller.DriveController.async_read_properties", read):
@@ -903,6 +958,7 @@ async def test_failed_afterglow_read_is_retried_after_the_next_run(hass: HomeAss
     assert read.await_count == 2
 
 
+@pytest.mark.decided("only known drives are asked for menus")
 async def test_afterglow_of_an_unknown_drive_is_not_read(
     hass: HomeAssistant, entry_with_key: MockConfigEntry, drive: Drive
 ) -> None:

@@ -38,6 +38,7 @@ async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     assert entry.state is ConfigEntryState.LOADED
 
 
+@pytest.mark.decided("sensors without pairing")
 async def test_sensors_only_entry_has_no_control(hass: HomeAssistant, entry_sensors_only: MockConfigEntry) -> None:
     await _setup(hass, entry_sensors_only)
     assert hass.states.get(POSITION) is not None
@@ -46,6 +47,7 @@ async def test_sensors_only_entry_has_no_control(hass: HomeAssistant, entry_sens
     assert hass.states.get(LIGHT) is None
 
 
+@pytest.mark.observed("docs/drive.md: Advertisement - two packets, position in the long one")
 async def test_long_packet_only_gives_position(hass: HomeAssistant, entry_with_key: MockConfigEntry) -> None:
     await _setup(hass, entry_with_key)
     inject(hass, long_packet(position=40))
@@ -59,6 +61,7 @@ async def test_long_packet_only_gives_position(hass: HomeAssistant, entry_with_k
     assert state_of(hass, BATTERY).state == STATE_UNKNOWN
 
 
+@pytest.mark.observed("docs/drive.md: Advertisement - two packets")
 async def test_both_packets_learn_product_and_flags(
     hass: HomeAssistant, entry_sensors_only: MockConfigEntry, device_registry: dr.DeviceRegistry
 ) -> None:
@@ -79,6 +82,7 @@ async def test_both_packets_learn_product_and_flags(
     assert device.serial_number == str(SERIAL)
 
 
+@pytest.mark.observed("docs/drive.md: Advertisement - a passive scanner sees only the status packet")
 async def test_the_status_packet_alone_gives_the_flags(
     hass: HomeAssistant, entry_sensors_only: MockConfigEntry, freezer: FrozenDateTimeFactory
 ) -> None:
@@ -100,6 +104,7 @@ async def test_the_status_packet_alone_gives_the_flags(
     assert state_of(hass, BATTERY).state == "on"
 
 
+@pytest.mark.observed("docs/drive.md: Advertisement - in_action during a run, positions live")
 async def test_moving_from_status_flag_then_position(
     hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer: FrozenDateTimeFactory
 ) -> None:
@@ -129,6 +134,7 @@ async def test_moving_from_status_flag_then_position(
     assert state_of(hass, COVER).state == "open"
 
 
+@pytest.mark.assumed("a lost moving status packet - not seen yet")
 async def test_positions_after_an_idle_status_mean_moving(
     hass: HomeAssistant, entry_with_key: MockConfigEntry, freezer: FrozenDateTimeFactory
 ) -> None:
@@ -156,12 +162,14 @@ async def test_positions_after_an_idle_status_mean_moving(
     assert state_of(hass, MOVING).state == "off"
 
 
+@pytest.mark.decided("Home Assistant integration rules")
 async def test_unload(hass: HomeAssistant, entry_with_key: MockConfigEntry) -> None:
     await _setup(hass, entry_with_key)
     assert await hass.config_entries.async_unload(entry_with_key.entry_id)
     assert entry_with_key.state is ConfigEntryState.NOT_LOADED
 
 
+@pytest.mark.decided("SECURITY.md")
 async def test_diagnostics_redact_key(
     hass: HomeAssistant, entry_with_key: MockConfigEntry, hass_client: ClientSessionGenerator
 ) -> None:
