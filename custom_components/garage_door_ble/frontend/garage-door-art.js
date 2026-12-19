@@ -217,7 +217,6 @@ function retro(col) {
 }
 
 /**
- * Two bicycles from the side.
  * @param {string} col
  * @param {string} tyre
  * @returns {string}

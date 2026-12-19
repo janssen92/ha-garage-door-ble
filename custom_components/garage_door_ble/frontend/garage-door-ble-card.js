@@ -521,7 +521,6 @@ const STYLE = `
  */
 
 /**
- * The classes of a door's drawing.
  * @param {DoorState} state
  * @returns {string}
  */

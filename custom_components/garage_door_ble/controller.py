@@ -75,7 +75,7 @@ class DriveBusy(HomeAssistantError):
 class Sent(StrEnum):
     """What became of a channel command."""
 
-    NOT_SENT = "not_sent"  # `still_wanted` said no
+    WITHDRAWN = "withdrawn"
     ACKNOWLEDGED = "acknowledged"  # the drive answered with its gate state
     # Out, but the drive did not answer. Seen live: then it had dropped the
     # command, the door stood. Whether to send it again is the caller's call.
@@ -109,7 +109,7 @@ class DriveController:
 
         async def send(drive: DriveClient) -> Sent:
             if still_wanted is not None and not still_wanted():
-                return Sent.NOT_SENT
+                return Sent.WITHDRAWN
             # The answer proves the drive has the whole frame: no wait for a flush.
             if not await drive.open_channel(self._credentials, channel=channel):
                 _LOGGER.debug("%s: channel %s was not acknowledged", self.address, channel)

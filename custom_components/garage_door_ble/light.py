@@ -18,7 +18,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import DriveConfigEntry
 from .coordinator import DriveCoordinator
-from .door import Door
+from .door_light import DoorLight
 from .entity import DriveEntity
 
 DESCRIPTION = LightEntityDescription(key="light", translation_key="light")
@@ -30,30 +30,30 @@ async def async_setup_entry(
     data = entry.runtime_data
     if data.door is None:
         return
-    async_add_entities([DriveLight(data.coordinator, data.door)])
+    async_add_entities([DriveLight(data.coordinator, data.door.light)])
 
 
 class DriveLight(DriveEntity, LightEntity, RestoreEntity):
     _attr_assumed_state = True
     _attr_color_mode = ColorMode.ONOFF
 
-    def __init__(self, coordinator: DriveCoordinator, door: Door) -> None:
+    def __init__(self, coordinator: DriveCoordinator, light: DoorLight) -> None:
         super().__init__(coordinator, DESCRIPTION)
         self._attr_supported_color_modes = {ColorMode.ONOFF}
-        self._door = door
+        self._light = light
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         if (last := await self.async_get_last_state()) is not None:
-            self._door.async_restore_light(last.state == STATE_ON)
-        self.async_on_remove(self._door.async_add_listener(self.async_write_ha_state))
+            self._light.async_restore(last.state == STATE_ON)
+        self.async_on_remove(self._light.async_add_listener(self.async_write_ha_state))
 
     @property
     def is_on(self) -> bool | None:
-        return self._door.light_on
+        return self._light.on
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        await self._door.async_set_light(True)
+        await self._light.async_set(True)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._door.async_set_light(False)
+        await self._light.async_set(False)
