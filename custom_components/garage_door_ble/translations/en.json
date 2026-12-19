@@ -179,6 +179,22 @@
             "name": "Acknowledged"
           }
         }
+      },
+      "bluetooth_path": {
+        "name": "Bluetooth path",
+        "state": {
+          "no_adapter": "No adapter or proxy",
+          "not_heard": "Not heard",
+          "heard": "Heard"
+        },
+        "state_attributes": {
+          "adapters": {
+            "name": "Adapters and proxies"
+          },
+          "heard_by": {
+            "name": "Heard by"
+          }
+        }
       }
     },
     "switch": {

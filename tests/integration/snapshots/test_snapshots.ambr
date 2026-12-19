@@ -837,6 +837,72 @@
     'state': '15.0',
   })
 # ---
+# name: test_entities[entry_sensors_only][sensor.garage_bluetooth_path-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': dict({
+      <SensorEntityCapabilityAttribute.OPTIONS: 'options'>: list([
+        'no_adapter',
+        'not_heard',
+        'heard',
+      ]),
+    }),
+    'config_entry_id': <ANY>,
+    'config_subentry_id': <ANY>,
+    'device_class': None,
+    'device_id': <ANY>,
+    'disabled_by': None,
+    'domain': 'sensor',
+    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
+    'entity_id': 'sensor.garage_bluetooth_path',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Bluetooth path',
+    'options': dict({
+    }),
+    'original_device_class': <SensorDeviceClass.ENUM: 'enum'>,
+    'original_icon': None,
+    'original_name': 'Bluetooth path',
+    'platform': 'garage_door_ble',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'bluetooth_path',
+    'unique_id': 'AA:BB:CC:DD:EE:01_bluetooth_path',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entities[entry_sensors_only][sensor.garage_bluetooth_path-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      'adapters': list([
+      ]),
+      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'enum',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Garage Bluetooth path',
+      'heard_by': list([
+      ]),
+      <SensorEntityCapabilityAttribute.OPTIONS: 'options'>: list([
+        'no_adapter',
+        'not_heard',
+        'heard',
+      ]),
+    }),
+    'context': <ANY>,
+    'entity_id': 'sensor.garage_bluetooth_path',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'no_adapter',
+  })
+# ---
 # name: test_entities[entry_sensors_only][sensor.garage_open_door_level-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([
@@ -2020,6 +2086,72 @@
     'last_reported': <ANY>,
     'last_updated': <ANY>,
     'state': '15.0',
+  })
+# ---
+# name: test_entities[entry_with_key][sensor.garage_bluetooth_path-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': dict({
+      <SensorEntityCapabilityAttribute.OPTIONS: 'options'>: list([
+        'no_adapter',
+        'not_heard',
+        'heard',
+      ]),
+    }),
+    'config_entry_id': <ANY>,
+    'config_subentry_id': <ANY>,
+    'device_class': None,
+    'device_id': <ANY>,
+    'disabled_by': None,
+    'domain': 'sensor',
+    'entity_category': <EntityCategory.DIAGNOSTIC: 'diagnostic'>,
+    'entity_id': 'sensor.garage_bluetooth_path',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Bluetooth path',
+    'options': dict({
+    }),
+    'original_device_class': <SensorDeviceClass.ENUM: 'enum'>,
+    'original_icon': None,
+    'original_name': 'Bluetooth path',
+    'platform': 'garage_door_ble',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'bluetooth_path',
+    'unique_id': 'AA:BB:CC:DD:EE:01_bluetooth_path',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entities[entry_with_key][sensor.garage_bluetooth_path-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      'adapters': list([
+      ]),
+      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'enum',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Garage Bluetooth path',
+      'heard_by': list([
+      ]),
+      <SensorEntityCapabilityAttribute.OPTIONS: 'options'>: list([
+        'no_adapter',
+        'not_heard',
+        'heard',
+      ]),
+    }),
+    'context': <ANY>,
+    'entity_id': 'sensor.garage_bluetooth_path',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'no_adapter',
   })
 # ---
 # name: test_entities[entry_with_key][sensor.garage_door_cycles-entry]

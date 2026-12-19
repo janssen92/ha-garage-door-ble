@@ -179,6 +179,22 @@
             "name": "Quittiert"
           }
         }
+      },
+      "bluetooth_path": {
+        "name": "Bluetooth-Weg",
+        "state": {
+          "no_adapter": "Kein Adapter oder Proxy",
+          "not_heard": "Nicht gehört",
+          "heard": "Gehört"
+        },
+        "state_attributes": {
+          "adapters": {
+            "name": "Adapter und Proxys"
+          },
+          "heard_by": {
+            "name": "Gehört von"
+          }
+        }
       }
     },
     "switch": {
