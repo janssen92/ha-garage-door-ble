@@ -1,4 +1,6 @@
-"""Errors of a command: shown to the user in their language (`exceptions` in the translations), and whether it may have gone out."""
+"""Errors of a command: shown to the user in their language (`exceptions` in the translations),
+and whether it may have gone out.
+"""
 
 from __future__ import annotations
 
