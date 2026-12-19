@@ -87,6 +87,14 @@
           "warning": "mdi:garage-alert-variant",
           "alarm": "mdi:alarm-light"
         }
+      },
+      "bluetooth_path": {
+        "default": "mdi:bluetooth",
+        "state": {
+          "no_adapter": "mdi:bluetooth-off",
+          "not_heard": "mdi:bluetooth",
+          "heard": "mdi:bluetooth-connect"
+        }
       }
     },
     "switch": {

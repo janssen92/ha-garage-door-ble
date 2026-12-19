@@ -14,10 +14,11 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import PERCENTAGE, SIGNAL_STRENGTH_DECIBELS_MILLIWATT, EntityCategory, UnitOfTime
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import DriveConfigEntry
+from .bluetooth_path import BluetoothPath, Reach, async_bluetooth_path, async_track_adapters
 from .coordinator import DriveCoordinator
 from .entity import DriveAlarmEntity, DriveEntity, DriveOperatingEntity
 from .open_alarm import Level
@@ -88,13 +89,26 @@ OPEN_LEVEL = SensorEntityDescription(
     options=[level.value for level in Level],
 )
 
+BLUETOOTH_PATH = SensorEntityDescription(
+    key="bluetooth_path",
+    translation_key="bluetooth_path",
+    device_class=SensorDeviceClass.ENUM,
+    options=[reach.value for reach in Reach],
+    entity_category=EntityCategory.DIAGNOSTIC,
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: DriveConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data.coordinator
     async_add_entities(DriveSensor(coordinator, description) for description in SENSORS)
-    async_add_entities([OpenLevelSensor(entry.runtime_data.open_alarm, coordinator.address, entry, OPEN_LEVEL)])
+    async_add_entities(
+        [
+            OpenLevelSensor(entry.runtime_data.open_alarm, coordinator.address, entry, OPEN_LEVEL),
+            BluetoothPathSensor(coordinator, BLUETOOTH_PATH),
+        ]
+    )
     if (operating := entry.runtime_data.operating_data) is not None:
         async_add_entities(
             OperatingSensor(operating, coordinator.address, description) for description in OPERATING_SENSORS
@@ -136,3 +150,33 @@ class OpenLevelSensor(DriveAlarmEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         """Since when the door is in its phase, and whether that was acknowledged."""
         return {"since": self._alarm.since, "acknowledged": self._alarm.state.acknowledged}
+
+
+class BluetoothPathSensor(DriveEntity, SensorEntity):
+    """Available while the drive is not: that is when it is needed."""
+
+    _path: BluetoothPath
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self._path = async_bluetooth_path(self.hass, self.coordinator.address)
+        self.async_on_remove(async_track_adapters(self._handle_coordinator_update))
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        path = async_bluetooth_path(self.hass, self.coordinator.address)
+        if path != self._path:
+            self._path = path
+            self.async_write_ha_state()
+
+    @property
+    def native_value(self) -> str:
+        return self._path.reach.value
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"adapters": list(self._path.adapters), "heard_by": list(self._path.heard_by)}

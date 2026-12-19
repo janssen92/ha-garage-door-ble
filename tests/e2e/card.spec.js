@@ -207,6 +207,24 @@ test.describe("controls", () => {
   });
 });
 
+test.describe("Bluetooth note", () => {
+  const down = { state: "unavailable", attributes: {} };
+  const noProxy = { state: "no_adapter", attributes: { adapters: [], heard_by: [] } };
+
+  test("tells under the doors that no proxy is there, and goes once a door is heard", async ({ page }) => {
+    await mount(page, 2, {}, { "cover.tor_1": down, "cover.tor_2": down, "sensor.tor_1_bluetooth": noProxy });
+    await expect(page.locator(".bluetooth")).toHaveText(/Kein Bluetooth-Adapter oder -Proxy erreichbar/);
+    await update(page, { "cover.tor_2": { state: "closed", attributes: { current_position: 0 } } });
+    await expect(page.locator(".bluetooth")).toHaveCount(0);
+  });
+
+  test("is not shown while the doors are heard", async ({ page }) => {
+    await mount(page, 2);
+    await expect(page.locator(".tile")).toHaveCount(2);
+    await expect(page.locator(".bluetooth")).toHaveCount(0);
+  });
+});
+
 test.describe("pairing", () => {
   const QR = "test-qr-text-not-a-real-one";
 

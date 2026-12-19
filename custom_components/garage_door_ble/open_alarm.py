@@ -35,8 +35,14 @@ from .coordinator import DriveCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
-STORAGE_VERSION = 1
-SAVE_DELAY = 5.0  # seconds
+STORAGE_VERSION = 2
+
+type Seconds = float
+type Percent = float
+type Timestamp = float
+"""Seconds since the epoch: the state survives a restart."""
+
+SAVE_DELAY: Seconds = 5.0
 
 
 class Phase(StrEnum):
@@ -68,29 +74,29 @@ class AlarmEvent(StrEnum):
 
 @dataclass(frozen=True)
 class AlarmSettings:
-    warning_after: float = 120.0  # seconds
-    alarm_after: float = 300.0
-    repeat: float = 300.0  # 0: no repetition
-    ventilation_max: float = 15.0  # percent
+    warning_after: Seconds = 120.0
+    alarm_after: Seconds = 300.0
+    repeat: Seconds | None = 300.0
+    ventilation_max: Percent = 15.0
     ventilation_hint: bool = True
 
 
 @dataclass(frozen=True)
 class AlarmState:
-    phase: Phase | None = None  # None until the door's position was ever known
-    since: float = 0.0  # when the phase began
+    phase: Phase | None = None
+    since: Timestamp = 0.0
     hinted: bool = False
     warned: bool = False
-    alarms: int = 0  # alarm + repetitions sent
+    alarms_sent: int = 0
     acknowledged: bool = False
 
     @property
     def notified(self) -> bool:
         """Something went out that a "cleared" has to end."""
-        return self.hinted or self.warned or self.alarms > 0 or self.acknowledged
+        return self.hinted or self.warned or self.alarms_sent > 0 or self.acknowledged
 
 
-def phase_of(position: float | None, settings: AlarmSettings) -> Phase | None:
+def phase_of(position: Percent | None, settings: AlarmSettings) -> Phase | None:
     if position is None:
         return None
     if position <= 0:
@@ -100,7 +106,7 @@ def phase_of(position: float | None, settings: AlarmSettings) -> Phase | None:
     return Phase.OPEN
 
 
-def level(state: AlarmState, now: float, settings: AlarmSettings) -> Level | None:
+def level(state: AlarmState, now: Timestamp, settings: AlarmSettings) -> Level | None:
     if state.phase is None:
         return None
     if state.phase is not Phase.OPEN:
@@ -112,17 +118,17 @@ def level(state: AlarmState, now: float, settings: AlarmSettings) -> Level | Non
     return Level.OPEN
 
 
-def _alarms_due(state: AlarmState, now: float, settings: AlarmSettings) -> int:
+def _alarms_due(state: AlarmState, now: Timestamp, settings: AlarmSettings) -> int:
     """How many alarms (first + repetitions) should have gone out by now."""
     alarm_time = state.since + settings.alarm_after
     if now < alarm_time:
         return 0
-    if settings.repeat <= 0:
+    if settings.repeat is None:
         return 1
     return 1 + int((now - alarm_time) // settings.repeat)
 
 
-def _due(state: AlarmState, now: float, settings: AlarmSettings) -> tuple[AlarmState, list[AlarmEvent]]:
+def _due(state: AlarmState, now: Timestamp, settings: AlarmSettings) -> tuple[AlarmState, list[AlarmEvent]]:
     if state.phase is Phase.VENTILATING:
         if settings.ventilation_hint and not state.hinted and now >= state.since + settings.warning_after:
             return replace(state, hinted=True), [AlarmEvent.VENTILATING]
@@ -130,16 +136,18 @@ def _due(state: AlarmState, now: float, settings: AlarmSettings) -> tuple[AlarmS
     if state.phase is not Phase.OPEN or state.acknowledged:
         return state, []
     due = _alarms_due(state, now, settings)
-    if due > state.alarms:
+    if due > state.alarms_sent:
         # After a restart several may be due: one message, no burst.
-        return replace(state, alarms=due, warned=True), [AlarmEvent.REPEAT if state.alarms else AlarmEvent.ALARM]
+        return replace(state, alarms_sent=due, warned=True), [
+            AlarmEvent.REPEAT if state.alarms_sent else AlarmEvent.ALARM
+        ]
     if not state.warned and now >= state.since + settings.warning_after:
         return replace(state, warned=True), [AlarmEvent.WARNING]
     return state, []
 
 
 def advance(
-    state: AlarmState, position: float | None, now: float, settings: AlarmSettings
+    state: AlarmState, position: Percent | None, now: Timestamp, settings: AlarmSettings
 ) -> tuple[AlarmState, list[AlarmEvent]]:
     """The door's position (None: not known right now, the phase stays) at `now`."""
     events: list[AlarmEvent] = []
@@ -160,21 +168,18 @@ def acknowledge(state: AlarmState) -> tuple[AlarmState, list[AlarmEvent]]:
     return replace(state, acknowledged=True), [AlarmEvent.ACKNOWLEDGED]
 
 
-def next_deadline(state: AlarmState, now: float, settings: AlarmSettings) -> float | None:
+def next_deadline(state: AlarmState, now: Timestamp, settings: AlarmSettings) -> Timestamp | None:
     """The next point after `now` where the level changes or an event is due."""
-    candidates: list[float] = []
+    candidates: list[Timestamp] = []
     if state.phase is Phase.VENTILATING and settings.ventilation_hint and not state.hinted:
         candidates.append(state.since + settings.warning_after)
     elif state.phase is Phase.OPEN:
         alarm_time = state.since + settings.alarm_after
         candidates += [state.since + settings.warning_after, alarm_time]
-        if state.alarms and not state.acknowledged and settings.repeat > 0:
-            candidates.append(alarm_time + state.alarms * settings.repeat)
+        if state.alarms_sent and not state.acknowledged and settings.repeat is not None:
+            candidates.append(alarm_time + state.alarms_sent * settings.repeat)
     future = [t for t in candidates if t > now]
     return min(future) if future else None
-
-
-# -- persistence ------------------------------------------------------------------
 
 
 def to_stored(settings: AlarmSettings, state: AlarmState) -> dict[str, Any]:
@@ -195,11 +200,30 @@ def from_stored(data: dict[str, Any] | None) -> tuple[AlarmSettings, AlarmState]
         return AlarmSettings(), AlarmState()
 
 
-# -- Home Assistant ---------------------------------------------------------------
+def migrate_stored(version: int, data: dict[str, Any]) -> dict[str, Any]:
+    """Version 1 stored 0 for no repetition and named the sent alarms `alarms`.
+
+    Broken parts stay as they are, so that `from_stored` falls back to the defaults.
+    """
+    if version >= 2:
+        return data
+    settings, state = data.get("settings", {}), data.get("state", {})
+    if isinstance(settings, dict) and settings.get("repeat") == 0:
+        settings = {**settings, "repeat": None}
+    if isinstance(state, dict) and "alarms" in state:
+        state = {"alarms_sent" if key == "alarms" else key: value for key, value in state.items()}
+    return {**data, "settings": settings, "state": state}
+
+
+class _AlarmStore(Store[dict[str, Any]]):
+    async def _async_migrate_func(
+        self, old_major_version: int, old_minor_version: int, old_data: dict[str, Any]
+    ) -> dict[str, Any]:
+        return migrate_stored(old_major_version, old_data)
 
 
 def _store(hass: HomeAssistant, entry: ConfigEntry) -> Store[dict[str, Any]]:
-    return Store(hass, STORAGE_VERSION, f"{DOMAIN}.open_alarm.{entry.entry_id}")
+    return _AlarmStore(hass, STORAGE_VERSION, f"{DOMAIN}.open_alarm.{entry.entry_id}")
 
 
 async def async_remove_stored(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -274,8 +298,8 @@ class OpenAlarm:
         self._apply(*acknowledge(self.state))
 
     @callback
-    def async_set_settings(self, **changes: Any) -> None:
-        self.settings = replace(self.settings, **changes)
+    def async_set_settings(self, settings: AlarmSettings) -> None:
+        self.settings = settings
         self._save()
         self._async_update()
 

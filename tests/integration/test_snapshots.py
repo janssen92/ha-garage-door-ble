@@ -30,7 +30,8 @@ async def _setup_with_position(hass: HomeAssistant, entry: MockConfigEntry) -> N
     assert entry.state is ConfigEntryState.LOADED
     inject(hass, short_packet())
     inject(hass, long_packet(position=40))
-    await hass.async_block_till_done()
+    # The first read of the operating data runs as a background task.
+    await hass.async_block_till_done(wait_background_tasks=True)
 
 
 @pytest.mark.parametrize("entry_fixture", ["entry_with_key", "entry_sensors_only"])

@@ -6,6 +6,7 @@ import {
   CARD_TYPE,
   MAX_DOORS,
   allCall,
+  bluetoothNote,
   checkConfig,
   cardOptions,
   configForm,
@@ -59,6 +60,7 @@ const ENTITIES = Object.fromEntries([
   entity("sensor.tor_1_zyklen", "d1", "cycles"),
   entity("event.tor_1_meldung", "d1", "open_alarm"),
   entity("sensor.tor_1_unbekannt", "d1", "something_else"),
+  entity("sensor.tor_1_bluetooth", "d1", "bluetooth_path"),
   entity("sensor.tor_10_position", "d10", "position"),
   entity("sensor.tor_2_position", "d2", "position"),
   entity("sensor.tor_2_stufe", "d2", "open_level"),
@@ -107,6 +109,8 @@ function view(changes = {}) {
     acknowledge: "button.t1_ack",
     moreInfo: "cover.t1",
     pairEntry: null,
+    heard: true,
+    bluetooth: { reach: "heard", adapters: ["garage-proxy"], heardBy: ["garage-proxy"] },
     ...changes,
   };
 }
@@ -144,6 +148,7 @@ describe("findDoors", () => {
       alarm_after: "number.tor_1_alarm",
       cycles: "sensor.tor_1_zyklen",
       open_alarm: "event.tor_1_meldung",
+      bluetooth_path: "sensor.tor_1_bluetooth",
     });
   });
 
@@ -269,6 +274,73 @@ describe("doorView", () => {
     assert.equal(doorView(door2, {}).moreInfo, "sensor.tor_2_position");
     assert.equal(doorView(door1, {}).moreInfo, "cover.tor_1");
     assert.equal(doorView({ deviceId: "x", entryId: null, name: "x", entities: {} }, {}).moreInfo, null);
+  });
+});
+
+describe("doorView: Bluetooth", () => {
+  const [door1, door2] = fixtureDoors();
+
+  it("hears a door by its cover or, without a key, by its position", () => {
+    assert.equal(doorView(door1, { "cover.tor_1": s("closed") }).heard, true);
+    const silent = { "cover.tor_1": s("unavailable"), "sensor.tor_1_position": s("unavailable") };
+    assert.equal(doorView(door1, silent).heard, false);
+    assert.equal(doorView(door2, { "sensor.tor_2_position": s("0") }).heard, true);
+    assert.equal(doorView(door2, { "sensor.tor_2_position": s("unavailable") }).heard, false);
+    assert.equal(doorView(door2, {}).heard, false);
+  });
+
+  it("reads the Bluetooth path", () => {
+    const path = s("not_heard", { adapters: ["garage-proxy", 5], heard_by: "nonsense" });
+    assert.deepEqual(doorView(door1, { "sensor.tor_1_bluetooth": path }).bluetooth, {
+      reach: "not_heard",
+      adapters: ["garage-proxy"],
+      heardBy: [],
+    });
+    assert.equal(doorView(door1, { "sensor.tor_1_bluetooth": s("unknown") }).bluetooth, null);
+    assert.equal(doorView(door2, {}).bluetooth, null);
+  });
+});
+
+describe("bluetoothNote", () => {
+  /** @param {Partial<DoorView>} changes */
+  const silent = (changes) => view({ reachable: false, heard: false, ...changes });
+  /** @param {"no_adapter" | "not_heard" | "heard"} reach @param {string[]} adapters @param {string[]} heardBy */
+  const path = (reach, adapters, heardBy) => silent({ bluetooth: { reach, adapters, heardBy } });
+
+  it("says nothing while a door is heard", () => {
+    assert.equal(bluetoothNote([path("no_adapter", [], []), view()], de), null);
+    const sensorsOnly = view({ paired: false, reachable: false, heard: true });
+    assert.equal(bluetoothNote([path("no_adapter", [], []), sensorsOnly], de), null);
+    assert.equal(bluetoothNote([], de), null);
+  });
+
+  it("names the cause when no door is heard", () => {
+    assert.equal(bluetoothNote([path("no_adapter", [], [])], de), de.bluetoothNone);
+    assert.equal(
+      bluetoothNote([silent({ bluetooth: null }), path("not_heard", ["garage-c6 (AA:BB:CC:DD:EE:FF)", "hci0"], [])], de),
+      "Bluetooth über garage-c6, hci0 ist verbunden, hört aber kein Tor.",
+    );
+    assert.equal(bluetoothNote([path("heard", ["a"], ["a"])], en), "a hears the doors, but they do not answer.");
+  });
+
+  it("tells all doors heard from only some heard, whatever their order", () => {
+    const heard = path("heard", ["b", "a"], ["b"]);
+    const alsoHeard = path("heard", ["b", "a"], ["a"]);
+    const notHeard = path("not_heard", ["b", "a"], []);
+    assert.equal(bluetoothNote([heard, alsoHeard], de), "a, b hört die Tore, sie antworten aber nicht.");
+    const some = "b hört nur einen Teil der Tore, und keins antwortet.";
+    assert.equal(bluetoothNote([notHeard, heard], de), some);
+    assert.equal(bluetoothNote([heard, notHeard], de), some);
+    assert.equal(bluetoothNote([notHeard, heard], en), "b hears only some of the doors, and none answers.");
+  });
+
+  it("lists the adapters alphabetically, whatever their case and address", () => {
+    const named = path("not_heard", ["Shed proxy (AA:BB:CC:DD:EE:FF)", "garage proxy  (aa:bb:cc:dd:ee:01)"], []);
+    assert.equal(bluetoothNote([named], en), en.bluetoothNotHeard("garage proxy, Shed proxy"));
+  });
+
+  it("says nothing without the sensor", () => {
+    assert.equal(bluetoothNote([silent({ bluetooth: null })], de), null);
   });
 });
 
@@ -582,6 +654,16 @@ describe("renderCard", () => {
     ...changes,
   });
 
+  it("shows the Bluetooth note under the doors, escaped", () => {
+    const silent = view({
+      reachable: false,
+      heard: false,
+      bluetooth: { reach: "not_heard", adapters: ["<proxy>"], heardBy: [] },
+    });
+    assert.match(renderCard(model({ views: [silent] })), /<div class="bluetooth">Bluetooth über &#60;proxy&#62; ist/);
+    assert.doesNotMatch(renderCard(model({})), /class="bluetooth"/);
+  });
+
   it("escapes names and the title", () => {
     const html = renderCard(model({ views: [view({ name: "<Tor & 1>" })], config: { type: "x", title: "<b>" } }));
     assert.match(html, /&#60;Tor &#38; 1&#62;/);
@@ -661,6 +743,11 @@ describe("structureKey", () => {
     assert.notEqual(key, structureKey({ ...base, config: { type: "x", wall: "wood" } }));
     assert.notEqual(key, structureKey({ ...base, narrow: true }));
     assert.notEqual(key, structureKey({ ...base, t: en }));
+  });
+
+  it("changes with the Bluetooth note", () => {
+    const silent = view({ reachable: false, heard: false, bluetooth: { reach: "no_adapter", adapters: [], heardBy: [] } });
+    assert.notEqual(structureKey(base), structureKey({ ...base, views: [silent] }));
   });
 });
 
