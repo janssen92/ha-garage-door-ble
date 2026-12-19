@@ -13,6 +13,8 @@ from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
 from homeassistant.components.bluetooth.api import _get_manager
 from homeassistant.core import HomeAssistant, State
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.syrupy import HomeAssistantSnapshotExtension
+from syrupy.assertion import SnapshotAssertion
 
 from custom_components.garage_door_ble.const import (
     CONF_PRODUCT_CLASS,
@@ -151,6 +153,16 @@ def state_of(hass: HomeAssistant, entity_id: str) -> State:
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations: None, mock_bluetooth: None) -> None:
     """Load the integration from custom_components with Bluetooth mocked out."""
+
+
+@pytest.fixture
+def snapshot(snapshot: SnapshotAssertion) -> SnapshotAssertion:
+    """Snapshots in `snapshots/`, registry entries as Home Assistant shows them.
+
+    The Home Assistant plugin overrides syrupy's `snapshot` only when pytest happens
+    to register it after syrupy; a conftest fixture always wins.
+    """
+    return snapshot.use_extension(HomeAssistantSnapshotExtension)
 
 
 @pytest.fixture(autouse=True)
