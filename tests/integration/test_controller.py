@@ -65,7 +65,7 @@ async def test_nothing_is_sent_if_no_longer_wanted(
         ),
         patch("custom_components.garage_door_ble.controller.establish_connection", return_value=drive.bleak_client()),
     ):
-        assert await controller.async_send_channel(1, lambda: False) is Sent.NOT_SENT
+        assert await controller.async_send_channel(1, lambda: False) is Sent.WITHDRAWN
     assert drive.received_channels == []
     assert not drive.is_connected
 

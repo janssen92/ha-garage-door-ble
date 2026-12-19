@@ -48,7 +48,7 @@ _LOGGER = logging.getLogger(__name__)
 class DoorState(StrEnum):
     UNKNOWN = "unknown"
     CLOSED = "closed"
-    PARTIAL = "partial"  # resting somewhere between
+    PARTIAL = "partial"
     OPEN = "open"
     MOVING = "moving"  # running, or a command of ours is not confirmed yet
 
@@ -120,7 +120,7 @@ class Door:
         self._controller = controller
         # The last command we sent: what, when we started and when we finished sending.
         self._command: Command | None = None
-        self._sending = 0  # sends under way (one may wait for the controller's lock)
+        self._sends_under_way = 0  # more than one: a send may wait for the controller's lock
         self._stopping = False
         self._command_start = 0.0
         self._command_done = 0.0
@@ -176,7 +176,7 @@ class Door:
         """Sent (or being sent) and neither confirmed nor timed out yet."""
         if self._command in (None, Command.STOP):
             return False
-        if self._sending:
+        if self._sends_under_way:
             return True
         if self._confirmed or self._run_confirmed():
             return False
@@ -249,7 +249,7 @@ class Door:
         self._command, self._command_start, self._confirmed = command, start, False
         self._command_direction, self._run_ours = self._direction_of(command), False
         self._coordinator.run_end = VENTILATION_POSITION if command is Command.VENTILATE else None
-        self._sending += 1
+        self._sends_under_way += 1
         self._notify()
         try:
             sent = await self._controller.async_send_channel(CHANNEL[command], still_wanted)
@@ -262,10 +262,10 @@ class Door:
                 self._command = None
             raise
         finally:
-            self._sending -= 1
+            self._sends_under_way -= 1
             self._command_done = time.monotonic()
             self._notify()
-        if sent is not Sent.NOT_SENT:
+        if sent is not Sent.WITHDRAWN:
             self._coordinator.async_follow_run()  # the run's positions are scan responses
         else:
             if self._is_current(command, start):  # as if it had never been pressed

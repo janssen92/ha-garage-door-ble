@@ -56,7 +56,7 @@ VENTILATION = "button.garage_ventilation_position"
 LIGHT = "light.garage_light"
 
 S, X, R = Decision.SEND, Decision.IGNORE, Decision.REJECT
-# S send, X ignore, R reject    open close stop vent
+COMMANDS = (Command.OPEN, Command.CLOSE, Command.STOP, Command.VENTILATE)
 TABLE = {
     DoorState.CLOSED: (S, X, X, S),
     DoorState.PARTIAL: (S, S, X, S),
@@ -64,7 +64,6 @@ TABLE = {
     DoorState.MOVING: (R, R, S, R),
     DoorState.UNKNOWN: (R, R, R, R),
 }
-COMMANDS = (Command.OPEN, Command.CLOSE, Command.STOP, Command.VENTILATE)
 
 
 @pytest.mark.parametrize(
@@ -129,7 +128,7 @@ class Drive:
         if self.release is not None:
             await self.release.wait()
         if still_wanted is not None and not still_wanted():
-            return Sent.NOT_SENT
+            return Sent.WITHDRAWN
         self.channels.append(channel)
         if self.unacknowledged:
             self.unacknowledged -= 1
