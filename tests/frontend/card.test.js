@@ -334,6 +334,11 @@ describe("bluetoothNote", () => {
     assert.equal(bluetoothNote([notHeard, heard], en), "b hears only some of the doors, and none answers.");
   });
 
+  it("lists the adapters alphabetically, whatever their case and address", () => {
+    const named = path("not_heard", ["Shed proxy (AA:BB:CC:DD:EE:FF)", "garage proxy  (aa:bb:cc:dd:ee:01)"], []);
+    assert.equal(bluetoothNote([named], en), en.bluetoothNotHeard("garage proxy, Shed proxy"));
+  });
+
   it("says nothing without the sensor", () => {
     assert.equal(bluetoothNote([silent({ bluetooth: null })], de), null);
   });

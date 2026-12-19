@@ -210,7 +210,7 @@ export function doorView(door, states, admin = false) {
  * @returns {string}
  */
 function adapterName(name) {
-  return name.replace(/\s*\((?:[0-9A-F]{2}:){5}[0-9A-F]{2}\)$/i, "");
+  return name.replace(/\((?:[0-9A-F]{2}:){5}[0-9A-F]{2}\)$/i, "").trimEnd();
 }
 
 /**
@@ -227,7 +227,7 @@ export function bluetoothNote(views, t) {
   // The adapters are those of Home Assistant, the same for every door.
   if (first.reach === "no_adapter") return t.bluetoothNone;
   /** @param {string[]} adapters */
-  const list = (adapters) => [...new Set(adapters.map(adapterName))].sort().join(", ");
+  const list = (adapters) => [...new Set(adapters.map(adapterName))].sort((a, b) => a.localeCompare(b)).join(", ");
   const hearing = paths.filter((path) => path.reach === "heard");
   if (hearing.length === 0) return t.bluetoothNotHeard(list(first.adapters));
   const heardBy = list(hearing.flatMap((path) => path.heardBy));
