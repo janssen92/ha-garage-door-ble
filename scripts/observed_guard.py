@@ -7,12 +7,13 @@ reformatting and comments do not count; docstrings, the marker and every other
 part of the test do. The maintainer approves an intended change with the pull
 request label `test-change-approved` (.github/workflows/observed-tests.yml).
 
-    scripts/observed_guard.py origin/main
+    scripts/observed_guard.py "$(git rev-parse origin/main)"
 """
 
 from __future__ import annotations
 
 import ast
+import re
 import subprocess
 import sys
 from collections.abc import Iterable, Mapping
@@ -24,6 +25,7 @@ type Tree = str
 """A test as a syntax tree (`ast.dump`), without positions."""
 
 TESTS = "tests"
+_COMMIT = re.compile(r"[0-9a-f]{40}")
 
 
 def _is_observed(decorator: ast.expr) -> bool:
@@ -75,7 +77,7 @@ def _observed_now() -> dict[TestId, Tree]:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
+    if len(argv) != 2 or not _COMMIT.fullmatch(argv[1]):
         print(__doc__, file=sys.stderr)
         return 2
     touched = changed(_observed_at(argv[1]), _observed_now())

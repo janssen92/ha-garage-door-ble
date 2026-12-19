@@ -34,4 +34,6 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         # The tests use Python 3.14 syntax; the script needs nothing but the standard library.
-        run: uv run --no-project --python 3.14 python scripts/observed_guard.py "$BASE_SHA"
+        run: |
+          uv python install 3.14
+          "$(uv python find 3.14)" scripts/observed_guard.py "$BASE_SHA"
