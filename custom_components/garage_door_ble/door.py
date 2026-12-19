@@ -40,7 +40,7 @@ from .controller import DriveController, Sent
 from .coordinator import Direction, DriveCoordinator
 from .door_light import DoorLight
 from .drive_lib.menu_settings import SUPRAMATIC_E4_PRODUCT_CLASS
-from .errors import translated_error
+from .errors import may_have_gone_out, translated_error
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -256,9 +256,7 @@ class Door:
         except BaseException as exc:
             # If the drive may have acted on it, it stays "in flight" until the run
             # shows or START_CONFIRM_TIMEOUT passes - so a quick retry is rejected.
-            # A cancelled call may have been cut off after the impulse went out.
-            maybe_sent = isinstance(exc, asyncio.CancelledError) or getattr(exc.__cause__, "outcome_unknown", False)
-            if not maybe_sent and self._is_current(command, start):
+            if not may_have_gone_out(exc) and self._is_current(command, start):
                 self._command = None
             raise
         finally:
@@ -386,6 +384,7 @@ class Door:
 
     @callback
     def _async_on_update(self) -> None:
+        run_ours = self._run_ours
         if self._command not in (None, Command.STOP) and not self._confirmed and self._run_confirmed():
             self._confirmed = True  # stays, even if the run is over before the timeout
             self._run_ours = True
@@ -393,6 +392,9 @@ class Door:
         if self._was_moving and not moving:
             self._run_ours = False
         self._was_moving = moving
+        if self._run_ours != run_ours:
+            # The cover heard this advertisement before the door did: its direction comes from our run.
+            self._notify()
 
     @callback
     def async_add_listener(self, update: CALLBACK_TYPE) -> CALLBACK_TYPE:

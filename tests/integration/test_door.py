@@ -246,6 +246,18 @@ async def test_run_without_positions_keeps_the_commands_direction(hass: HomeAssi
     assert state_of(hass, COVER).state == "open"
 
 
+async def test_a_run_confirmed_after_sending_shows_at_once(hass: HomeAssistant, drive: Drive) -> None:
+    """The status packet that confirms the run may come only after sending ended, and no position after it."""
+    drive.at(0)
+    await _settle(hass)
+    command = asyncio.create_task(_cover(hass, "open_cover"))
+    await _until(lambda: drive.channels == [CHANNEL_OPEN])
+    await asyncio.sleep(0)
+    inject(hass, short_packet(position=0, moving=True))
+    await command
+    assert state_of(hass, COVER).state == "opening"
+
+
 async def test_once_the_positions_come_they_tell_the_direction(hass: HomeAssistant, drive: Drive) -> None:
     drive.at(50)
     await _settle(hass)
@@ -748,6 +760,23 @@ async def test_unacknowledged_light_is_reported_not_resent(hass: HomeAssistant, 
     assert state_of(hass, LIGHT).state == "unknown"
     await _light(hass, "turn_off")
     assert drive.channels == [CHANNEL_LIGHT, CHANNEL_LIGHT]
+    assert state_of(hass, LIGHT).state == "off"
+
+
+async def test_light_cut_off_while_sending_is_unknown(hass: HomeAssistant, drive: Drive) -> None:
+    """The toggle may have gone out: the old state is no longer known, so either command goes out."""
+    drive.at(0)
+    await _settle(hass)
+
+    async def cut_off(channel: int, still_wanted: Callable[[], bool] | None = None) -> Sent:
+        drive.attempts.append(channel)
+        raise HomeAssistantError("lost") from DriveDisconnected("sending", outcome_unknown=True)
+
+    with patch.object(drive, "send", cut_off), pytest.raises(HomeAssistantError, match="lost"):
+        await _light(hass, "turn_on")
+    assert state_of(hass, LIGHT).state == "unknown"
+    await _light(hass, "turn_off")
+    assert drive.channels == [CHANNEL_LIGHT]
     assert state_of(hass, LIGHT).state == "off"
 
 

@@ -19,7 +19,7 @@ from .const import CHANNEL_LIGHT, CONF_PRODUCT_ID, DEFAULT_AFTERGLOW, DOMAIN, ME
 from .controller import DriveController, Sent
 from .coordinator import DriveCoordinator
 from .drive_lib.menu_settings import MenuSetting, menu_setting_for_number, menu_table_for_product
-from .errors import translated_error
+from .errors import may_have_gone_out, translated_error
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -65,16 +65,25 @@ class DoorLight:
                 return
             if self._door_moving():
                 raise translated_error("door_moving")
-            if await self._controller.async_send_channel(CHANNEL_LIGHT) is not Sent.ACKNOWLEDGED:
-                # It toggles: sent again, a command that was carried out after all
-                # would be undone. Unknown now - the user decides, both ways possible.
-                self._cancel_timer()
-                self.on = None
-                self._notify()
+            # It toggles: sent again, a command that was carried out after all
+            # would be undone. Unknown now - the user decides, both ways possible.
+            try:
+                sent = await self._controller.async_send_channel(CHANNEL_LIGHT)
+            except BaseException as exc:
+                if may_have_gone_out(exc):
+                    self._set_unknown()
+                raise
+            if sent is not Sent.ACKNOWLEDGED:
+                self._set_unknown()
                 raise translated_error("light_not_acknowledged")
             self._cancel_timer()
             self.on = on
             self._notify()
+
+    def _set_unknown(self) -> None:
+        self._cancel_timer()
+        self.on = None
+        self._notify()
 
     @callback
     def async_restore(self, on: bool) -> None:
