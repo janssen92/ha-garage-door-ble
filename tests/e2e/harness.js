@@ -37,6 +37,7 @@ export function fakeHome(n, states, unpaired = []) {
     add(`button.tor_${i}_lueften`, "ventilation", "unknown");
     add(`button.tor_${i}_quittieren`, "acknowledge_alarm", "unknown");
     add(`event.tor_${i}_meldung`, "open_alarm", "unknown");
+    add(`sensor.tor_${i}_bluetooth`, "bluetooth_path", "heard", { adapters: ["garage-proxy"], heard_by: ["garage-proxy"] });
   }
   return { entities, devices, states: { ...all, ...states }, language: "de" };
 }

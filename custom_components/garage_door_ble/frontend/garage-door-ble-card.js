@@ -87,7 +87,18 @@ const VENTILATION = 11;
  *   acknowledge: string | null,
  *   moreInfo: string | null,
  *   pairEntry: string | null,
+ *   heard: boolean,
+ *   bluetooth: BluetoothView | null,
  * }} DoorView
+ */
+
+/** @typedef {"no_adapter" | "not_heard" | "heard"} Reach */
+/** @type {readonly Reach[]} */
+const REACHES = ["no_adapter", "not_heard", "heard"];
+
+/**
+ * Which Bluetooth adapters and proxies can connect, and which of them hear the door (the bluetooth_path sensor).
+ * @typedef {{ reach: Reach, adapters: string[], heardBy: string[] }} BluetoothView
  */
 
 /**
@@ -122,6 +133,24 @@ function time(value) {
   if (typeof value !== "string") return null;
   const parsed = Date.parse(value);
   return Number.isNaN(parsed) ? null : parsed;
+}
+
+/**
+ * @param {unknown} value
+ * @returns {string[]}
+ */
+function names(value) {
+  return Array.isArray(value) ? value.filter((name) => typeof name === "string") : [];
+}
+
+/**
+ * @param {EntityState | undefined} path
+ * @returns {BluetoothView | null}
+ */
+function bluetoothView(path) {
+  const reach = REACHES.find((candidate) => candidate === path?.state);
+  if (!path || !reach) return null;
+  return { reach, adapters: names(path.attributes["adapters"]), heardBy: names(path.attributes["heard_by"]) };
 }
 
 /**
@@ -170,7 +199,34 @@ export function doorView(door, states, admin = false) {
       acknowledge && acknowledge.state !== "unavailable" ? door.entities.acknowledge_alarm ?? null : null,
     moreInfo: door.entities.cover ?? door.entities.position ?? null,
     pairEntry: admin && door.entities.cover === undefined ? door.entryId : null,
+    heard: reachable || (state("position") !== undefined && state("position")?.state !== "unavailable"),
+    bluetooth: bluetoothView(state("bluetooth_path")),
   };
+}
+
+/**
+ * Home Assistant names a proxy after its device and address; the address says nothing to the user.
+ * @param {string} name
+ * @returns {string}
+ */
+function adapterName(name) {
+  return name.replace(/\s*\((?:[0-9A-F]{2}:){5}[0-9A-F]{2}\)$/i, "");
+}
+
+/**
+ * While no door is heard: whether the Bluetooth adapter or proxy is the cause.
+ * @param {DoorView[]} views
+ * @param {Texts} t
+ * @returns {string | null}
+ */
+export function bluetoothNote(views, t) {
+  if (views.some((view) => view.heard)) return null;
+  const path = views.find((view) => view.bluetooth !== null)?.bluetooth;
+  if (!path) return null;
+  if (path.reach === "no_adapter") return t.bluetoothNone;
+  /** @param {string[]} adapters */
+  const list = (adapters) => adapters.map(adapterName).join(", ");
+  return path.reach === "not_heard" ? t.bluetoothNotHeard(list(path.adapters)) : t.bluetoothHeard(list(path.heardBy));
 }
 
 /**
@@ -514,6 +570,7 @@ const STYLE = `
     .cmd button { font-size: 16px; padding: 6px 0; }
   }
   .empty { color: var(--secondary-text-color); }
+  .bluetooth { margin-top: 12px; color: var(--warning-color, #c77700); font-size: 0.9em; }
 `;
 
 /**
@@ -591,7 +648,9 @@ export function renderCard(model) {
     <span class="sum ${sum.cls}">${escapeHtml(sum.text)}</span>
     <div class="all">${all("open", "▲", t.openAll)}${all("ventilate", "≋", t.ventilateAll)}${all("close", "▼", t.closeAll)}</div>
     <button class="hot ackall" data-all="acknowledge"${allCall(views, "acknowledge", now) ? "" : " hidden"}>${t.acknowledgeAll}</button></div>`;
-  return `<style>${STYLE}</style><ha-card><div class="wrap${model.night ? " night" : ""}">${head}${groups.join("")}</div></ha-card>`;
+  const note = bluetoothNote(views, t);
+  const bluetooth = note === null ? "" : `<div class="bluetooth">${escapeHtml(note)}</div>`;
+  return `<style>${STYLE}</style><ha-card><div class="wrap${model.night ? " night" : ""}">${head}${groups.join("")}${bluetooth}</div></ha-card>`;
 }
 
 /**
@@ -606,6 +665,7 @@ export function structureKey(model) {
     model.narrow,
     model.t.lang,
     model.t.title,
+    bluetoothNote(model.views, model.t),
   ]);
 }
 

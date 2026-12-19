@@ -33,6 +33,11 @@ export const TEXTS = {
     pair: "Pair",
     notPaired: "not paired",
     unreachable: "not reachable",
+    bluetoothNone: "No Bluetooth adapter or proxy can connect: check the adapter or the ESP32 proxy.",
+    /** @param {string} names */
+    bluetoothNotHeard: (names) => `Bluetooth via ${names} is up, but it hears no door.`,
+    /** @param {string} names */
+    bluetoothHeard: (names) => `${names} hears the doors, but they do not answer.`,
     level: { closed: "OK", ventilating: "Airing", open: "Open", warning: "Warning", alarm: "Alarm" },
     /** @param {number} minutes */
     since: (minutes) => `for ${minutes} min`,
@@ -147,6 +152,11 @@ export const TEXTS = {
     pair: "Koppeln",
     notPaired: "nicht gekoppelt",
     unreachable: "nicht erreichbar",
+    bluetoothNone: "Kein Bluetooth-Adapter oder -Proxy erreichbar: Adapter bzw. ESP32-Proxy prüfen.",
+    /** @param {string} names */
+    bluetoothNotHeard: (names) => `Bluetooth über ${names} ist verbunden, hört aber kein Tor.`,
+    /** @param {string} names */
+    bluetoothHeard: (names) => `${names} hört die Tore, sie antworten aber nicht.`,
     level: { closed: "OK", ventilating: "Lüften", open: "Offen", warning: "Warnung", alarm: "Alarm" },
     /** @param {number} minutes */
     since: (minutes) => `seit ${minutes} min`,

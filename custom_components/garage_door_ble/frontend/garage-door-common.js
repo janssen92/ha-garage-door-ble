@@ -13,7 +13,7 @@ export const STRATEGY_TYPE = "garage-door-ble";
  * What an entity of the integration is for. `cover` and `light` by domain, the rest by translation key.
  * @typedef {"cover" | "light" | "position" | "moving" | "open_level" | "acknowledge_alarm" | "ventilation"
  *   | "warning_after" | "alarm_after" | "repeat" | "ventilation_max" | "ventilation_hint"
- *   | "operating_hours" | "cycles" | "last_event" | "open_alarm"} Role
+ *   | "operating_hours" | "cycles" | "last_event" | "open_alarm" | "bluetooth_path"} Role
  */
 
 /** @type {readonly Role[]} */
@@ -32,6 +32,7 @@ const KEYED_ROLES = [
   "cycles",
   "last_event",
   "open_alarm",
+  "bluetooth_path",
 ];
 
 /**
