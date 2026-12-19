@@ -4,35 +4,26 @@ The same channel does different things depending on the situation - a second
 "close" during the close run stops the door, an impulse before the run has
 started is swallowed, and the light has no status at all. So Home Assistant
 does not pass commands straight through: `decide()` maps (state, command) to
-send / ignore / reject, and `Door` keeps track of the command in flight, holds
-a stop back until the run is confirmed, and assumes the light's state.
+send / ignore / reject, and `Door` keeps track of the command in flight and holds
+a stop back until the run is confirmed. The light: `door_light`.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-import re
 import time
 from collections.abc import Callable
-from datetime import datetime
 from enum import StrEnum
 from typing import overload
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.event import async_call_later
 
 from .const import (
     CHANNEL_CLOSE,
     CHANNEL_IMPULSE,
-    CHANNEL_LIGHT,
     CHANNEL_OPEN,
     CHANNEL_VENTILATION,
-    CONF_PRODUCT_ID,
-    DEFAULT_AFTERGLOW,
-    DOMAIN,
-    MENU_AFTERGLOW,
     START_CONFIRM_TIMEOUT,
     START_RETRY_AFTER,
     START_RETRY_UNACKNOWLEDGED,
@@ -47,12 +38,9 @@ from .const import (
 )
 from .controller import DriveController, Sent
 from .coordinator import Direction, DriveCoordinator
-from .drive_lib.menu_settings import (
-    SUPRAMATIC_E4_PRODUCT_CLASS,
-    MenuSetting,
-    menu_setting_for_number,
-    menu_table_for_product,
-)
+from .door_light import DoorLight
+from .drive_lib.menu_settings import SUPRAMATIC_E4_PRODUCT_CLASS
+from .errors import translated_error
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -113,16 +101,6 @@ def door_state(position: float | None, moving: bool | None, command_in_flight: b
     return DoorState.PARTIAL
 
 
-def afterglow_seconds(setting: MenuSetting, value: int | None) -> float | None:
-    """Menu 26 stores a choice ("60 Sek.", "Deaktiviert"), not seconds."""
-    parameter = next((p for p in setting.parameters if p.value == value), None)
-    if parameter is None:
-        return None
-    if match := re.match(r"(\d+) Sek", parameter.text):
-        return float(match.group(1))
-    return 0.0 if parameter.text == "Deaktiviert" else None
-
-
 def reject_reason(state: DoorState, product_class: int | None) -> str:
     """Why a command is refused. A drive of another product class never sends its
     position, so its state stays unknown - waiting would not help."""
@@ -133,12 +111,8 @@ def reject_reason(state: DoorState, product_class: int | None) -> str:
     return "state_unknown"
 
 
-def _error(key: str) -> HomeAssistantError:
-    return HomeAssistantError(translation_domain=DOMAIN, translation_key=key)
-
-
 class Door:
-    """One drive: commands through the state model, the light's assumed state."""
+    """One drive: commands through the state model."""
 
     def __init__(self, hass: HomeAssistant, coordinator: DriveCoordinator, controller: DriveController) -> None:
         self._hass = hass
@@ -153,21 +127,14 @@ class Door:
         self._confirmed = False  # the last command's run was seen (it may be over by now)
         self._command_direction = Direction.NONE
         self._run_ours = False  # the current run is the one of the last command
-        self.light_on: bool | None = False  # None: unknown, a toggle got no acknowledgement
-        self._light_lock = asyncio.Lock()  # one toggle at a time: two quick "on" must not cancel out
-        self.afterglow = DEFAULT_AFTERGLOW
-        self._afterglow_read = False  # read from the drive, or nothing to read
-        self._afterglow_task: asyncio.Task[None] | None = None
+        self.light = DoorLight(hass, coordinator, controller, lambda: self.state is DoorState.MOVING)
         self._was_moving = False
-        self._cancel_light_off: CALLBACK_TYPE | None = None
         self._listeners: list[CALLBACK_TYPE] = []
 
     @property
     def _name(self) -> str:
         """For the log: which door (several log at once)."""
         return self._coordinator.entry.title
-
-    # -- state -------------------------------------------------------------
 
     def _runs_since(self, start: float) -> bool:
         """The door's position changed since `start` - it really runs.
@@ -228,8 +195,6 @@ class Door:
             return self._command_direction
         return self._coordinator.direction
 
-    # -- commands ----------------------------------------------------------
-
     async def async_command(self, command: Command) -> None:
         if command is Command.STOP:
             await self._async_stop()
@@ -238,7 +203,7 @@ class Door:
         if decision is Decision.IGNORE:
             return
         if decision is Decision.REJECT:
-            raise _error(reject_reason(self.state, self._coordinator.product_class))
+            raise translated_error(reject_reason(self.state, self._coordinator.product_class))
         start, acknowledged = await self._async_send(command)
         latest = start
         # Unacknowledged, the drive most likely dropped it (seen live): no need to wait long.
@@ -255,7 +220,7 @@ class Door:
             if self._is_current(command, latest):
                 self._command = None
                 self._notify()
-            raise _error("not_started")
+            raise translated_error("not_started")
 
     def _is_current(self, command: Command, start: float) -> bool:
         return self._command is command and self._command_start == start
@@ -407,49 +372,15 @@ class Door:
             remove()
         return True
 
-    # -- light -------------------------------------------------------------
-
-    async def async_set_light(self, on: bool) -> None:
-        """The light channel toggles, so it is only sent when the assumed state
-        differs - checked once the toggle before it is through. While the door
-        runs the drive ignores it (live). Unknown, it is sent and the wanted state
-        assumed: if wrong, the user sees it and toggles once more."""
-        async with self._light_lock:
-            if on == self.light_on:
-                return
-            if self.state is DoorState.MOVING:
-                raise _error("door_moving")
-            if await self._controller.async_send_channel(CHANNEL_LIGHT) is not Sent.ACKNOWLEDGED:
-                # It toggles: sent again, a command that was carried out after all
-                # would be undone. Unknown now - the user decides, both ways possible.
-                self._cancel_light_timer()
-                self.light_on = None
-                self._notify()
-                raise _error("light_not_acknowledged")
-            self._cancel_light_timer()
-            self.light_on = on
-            self._notify()
-
-    @callback
-    def async_restore_light(self, on: bool) -> None:
-        """After a restart: an assumed "on" still goes off after the afterglow."""
-        self._cancel_light_timer()
-        self.light_on = on
-        if on:
-            self._cancel_light_off = async_call_later(self._hass, self.afterglow, self._async_light_off)
-        self._notify()
-
     @callback
     def async_start(self) -> CALLBACK_TYPE:
-        """Follows the door's runs for the light: on while running, off after the afterglow."""
         remove = self._coordinator.async_add_listener(self._async_on_update)
+        stop_light = self.light.async_start()
 
         @callback
         def _stop() -> None:
             remove()
-            self._cancel_light_timer()
-            if self._afterglow_task is not None:
-                self._afterglow_task.cancel()  # no-op if done
+            stop_light()
 
         return _stop
 
@@ -459,58 +390,13 @@ class Door:
             self._confirmed = True  # stays, even if the run is over before the timeout
             self._run_ours = True
         moving = bool(self._coordinator.moving)
-        if moving and not self._was_moving:
-            self._cancel_light_timer()
-            self.light_on = True
-            self._notify()
-        elif self._was_moving and not moving:
+        if self._was_moving and not moving:
             self._run_ours = False
-            if self.light_on:
-                self._cancel_light_off = async_call_later(self._hass, self.afterglow, self._async_light_off)
-            # Not "is None": the task starts eagerly and may be done before it is assigned.
-            if not self._afterglow_read and (self._afterglow_task is None or self._afterglow_task.done()):
-                # Right after a run: the drive is surely in reach.
-                self._afterglow_task = self._hass.async_create_background_task(
-                    self._async_read_afterglow(), f"{DOMAIN} afterglow {self._controller.address}"
-                )
         self._was_moving = moving
-
-    async def _async_read_afterglow(self) -> None:
-        """Menu 26 from the drive; until then, and if that fails, DEFAULT_AFTERGLOW."""
-        try:
-            product_class = self._coordinator.product_class
-            product_id = self._coordinator.entry.data.get(CONF_PRODUCT_ID)
-            table = (
-                None
-                if product_class is None or product_id is None
-                else menu_table_for_product(product_class, product_id)
-            )
-            setting = None if table is None else menu_setting_for_number(table.settings, MENU_AFTERGLOW)
-            if setting is None:
-                self._afterglow_read = True  # unknown drive: nothing to read
-                return
-            values = await self._controller.async_read_properties([setting.menu_group])
-            if (seconds := afterglow_seconds(setting, values.get(setting.menu_group))) is not None:
-                self.afterglow = seconds
-            self._afterglow_read = True
-        except HomeAssistantError as exc:
-            _LOGGER.debug("%s: reading the afterglow failed, next run tries again: %s", self._controller.address, exc)
-
-    @callback
-    def _async_light_off(self, _now: datetime) -> None:
-        self._cancel_light_off = None
-        self.light_on = False
-        self._notify()
-
-    def _cancel_light_timer(self) -> None:
-        if self._cancel_light_off is not None:
-            self._cancel_light_off()
-            self._cancel_light_off = None
-
-    # -- listeners (entities whose state depends on the model, not only on the advertisement)
 
     @callback
     def async_add_listener(self, update: CALLBACK_TYPE) -> CALLBACK_TYPE:
+        """For entities whose state depends on the model, not only on the advertisement."""
         self._listeners.append(update)
         return lambda: self._listeners.remove(update)
 

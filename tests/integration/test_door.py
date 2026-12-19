@@ -37,11 +37,11 @@ from custom_components.garage_door_ble.door import (
     Command,
     Decision,
     DoorState,
-    afterglow_seconds,
     decide,
     door_state,
     reject_reason,
 )
+from custom_components.garage_door_ble.door_light import afterglow_seconds
 from custom_components.garage_door_ble.drive_lib.errors import DriveDisconnected
 from custom_components.garage_door_ble.drive_lib.menu_settings import (
     MenuSetting,
