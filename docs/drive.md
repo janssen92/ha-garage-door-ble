@@ -16,8 +16,9 @@ Other drives with BlueSecur may differ — reports welcome.
   "idle" at the end, without a single position in between. A full run took 18 s up and 22 s down.
 - **An idle status packet can come in the middle of a run**, between its positions, which go on right after. Only
   a position that stops changing ends a run.
-- **No new status packet after a stop**: after a stop by channel 1 the drive sent no "resting" status packet for many
-  seconds (it may equal the one before the run, and Bluetooth reports a repeated packet only once).
+- **No new status packet after a stop, nor after a run to the ventilation position**: after a stop by channel 1, and
+  after a run to the ventilation position, the drive sent no "resting" status packet for many seconds (it may equal
+  the one before the run, and Bluetooth reports a repeated packet only once). The position alone has to end such a run.
 - With an active scan positions come several times a second, about 1-4 % apart, sometimes out of order (15 → 8 → 9).
 - Also advertised: whether an admin is paired, and two bits of unclear meaning: 0x10 (named protection in the
   app) and 0x20 (named "admins can be taught"). 0x20 was read as "pairing window open", but all paired drives here
@@ -43,6 +44,9 @@ There are no channels above 6 in the protocol; the library refuses them.
 - An impulse within the first ~2 s after "Close" was once swallowed (start-up phase).
 - A run takes over the light: it switches off after the afterglow time (menu 26, e.g. 60 s), whatever it was before.
 - A command over the Bluetooth proxy takes 2–4 s (connection set-up); the run starts right after.
+- **A command can be dropped, the door stands**: shortly after a run the first "Close" went out without an error and
+  nothing moved; a second one was taken. Without acknowledgement the command was dropped: the drive closed the link
+  (reason 0x3B) without sending its gate-state notification, and the door stood.
 - **A stop that got no acknowledgement, the door ran on**: the drive dropped the connection right after the impulse
   (it had just been connected for reading the operating data), and the door ran on to its end. While connected, the
   drive does not advertise: no positions come for that time.
