@@ -116,7 +116,7 @@ test("users see only the status", async ({ page }) => {
 test("a failed read of the automation does not offer the defaults to save", async ({ page }) => {
   const errors = await mount(page, { automation: "unreadable", dashboards: ["garage-doors"] });
   await expect(card(page).locator(".problem")).toHaveText(
-    "Die Benachrichtigungs-Einstellungen ließen sich nicht lesen. Seite neu laden, um es nochmal zu versuchen.",
+    "Die Benachrichtigungs-Einstellungen ließen sich nicht lesen. Seite neu laden, um es nochmal zu versuchen. Hilft das nicht, kann Home Assistant seine automations.yaml nicht lesen (schon ein !secret darin genügt); den Grund nennt das Protokoll.",
   );
   await expect(card(page).locator("[data-save]")).toBeDisabled();
   await expect(card(page).locator("ha-form")).toHaveCount(0);
