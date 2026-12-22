@@ -198,15 +198,35 @@ export function newDashboard(taken, title) {
   ];
 }
 
+/** @typedef {{ value: string, label: string }} ChatOption the chat ID and the chat's name */
+
+/**
+ * The chats the Telegram bots may write to. Home Assistant keeps each as a config subentry of its bot, with the
+ * chat ID as unique ID and the chat's name as title.
+ * @param {unknown[]} subentries of all bots
+ * @returns {ChatOption[]}
+ */
+export function telegramChats(subentries) {
+  /** @type {Map<string, ChatOption>} */
+  const chats = new Map();
+  for (const subentry of subentries.map(record)) {
+    const id = subentry?.["unique_id"];
+    if (subentry?.["subentry_type"] !== "allowed_chat_ids" || typeof id !== "string" || !id || chats.has(id)) continue;
+    chats.set(id, { value: id, label: String(subentry["title"] || id) });
+  }
+  return [...chats.values()];
+}
+
 /**
  * @param {NotifyTexts} t
+ * @param {ChatOption[]} chats to choose from; without any, the chat ID is typed in
  * @returns {{
  *   schema: Record<string, unknown>[],
  *   computeLabel: (field: { name: string }) => string | undefined,
  *   computeHelper: (field: { name: string }) => string | undefined,
  * }}
  */
-export function notifyForm(t) {
+export function notifyForm(t, chats) {
   return {
     schema: [
       {
@@ -215,7 +235,10 @@ export function notifyForm(t) {
         selector: { entity: { multiple: true, filter: { integration: PLATFORM, domain: "event" } } },
       },
       { name: "mobile_devices", selector: { device: { multiple: true, filter: { integration: "mobile_app" } } } },
-      { name: "telegram_chat", selector: { text: {} } },
+      {
+        name: "telegram_chat",
+        selector: chats.length ? { select: { options: chats, mode: "dropdown", custom_value: true } } : { text: {} },
+      },
       {
         type: "expandable",
         name: "texts",
@@ -347,6 +370,8 @@ export function defineNotify() {
       this._setup = { blueprint: "loading", dashboard: "loading", saved: "loading" };
       /** @type {NotifyInput | null} */
       this._input = null;
+      /** @type {ChatOption[]} */
+      this._chats = [];
       this._edited = false;
       this._loading = false;
       this._busy = false;
@@ -387,11 +412,13 @@ export function defineNotify() {
     async _load() {
       const hass = /** @type {NotifyHass} */ (this._hass);
       this._loading = true;
-      const [blueprint, dashboard, config] = await Promise.allSettled([
+      const [blueprint, dashboard, config, chats] = await Promise.allSettled([
         hass.callWS({ type: `${PLATFORM}/blueprint` }),
         this._findDashboard(),
         hass.callApi("GET", `config/automation/config/${AUTOMATION_ID}`),
+        this._findChats(),
       ]);
+      this._chats = chats.status === "fulfilled" ? chats.value : [];
       const status = blueprint.status === "fulfilled" ? record(blueprint.value)?.["status"] : null;
       const saved = savedAutomation(config);
       this._setup = {
@@ -404,6 +431,17 @@ export function defineNotify() {
       }
       this._loading = false;
       this._render();
+    }
+
+    async _findChats() {
+      const hass = /** @type {NotifyHass} */ (this._hass);
+      const bots = /** @type {{ entry_id: string }[]} */ (
+        await hass.callWS({ type: "config_entries/get", domain: "telegram_bot" })
+      );
+      const lists = /** @type {unknown[][]} */ (
+        await Promise.all(bots.map((bot) => hass.callWS({ type: "config_entries/subentries/list", entry_id: bot.entry_id })))
+      );
+      return telegramChats(lists.flat());
     }
 
     /** @returns {Promise<Setup["dashboard"]>} */
@@ -517,7 +555,7 @@ export function defineNotify() {
         });
         holder.append(this._form);
       }
-      Object.assign(this._form, { hass, data: input, ...notifyForm(t) });
+      Object.assign(this._form, { hass, data: input, ...notifyForm(t, this._chats) });
     }
   }
 

@@ -214,3 +214,20 @@ test("the card tells Home Assistant its size and its stub", async ({ page }) => 
   });
   expect(hooks).toEqual({ size: 6, stub: {} });
 });
+
+test("the Telegram chats of the bot are offered by name; unreadable ones leave the text field", async ({ page }) => {
+  const selector = () =>
+    card(page)
+      .locator("ha-form")
+      .evaluate((form) => {
+        const { schema } = /** @type {{ schema: { name: string, selector?: unknown }[] }} */ (/** @type {unknown} */ (form));
+        return schema.find((field) => field.name === "telegram_chat")?.selector;
+      });
+  const chats = { 4711: "Anna" };
+  const errors = await mount(page, { chats });
+  await expect(card(page).locator("[data-save]")).toBeVisible();
+  await expect.poll(selector).toEqual({ select: { options: [{ value: "4711", label: "Anna" }], mode: "dropdown", custom_value: true } });
+  await mount(page, { chats, failing: ["config_entries/get"] });
+  await expect.poll(selector).toEqual({ text: {} });
+  expect(errors).toEqual([]);
+});

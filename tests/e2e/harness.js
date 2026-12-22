@@ -108,6 +108,15 @@ const hass = (value) => ({
       case "garage_door_ble/blueprint":
         if (message["install"]) options = { ...options, blueprint: options.installs ?? "current" };
         return { status: options.blueprint ?? "current", path: "garage_door_ble/tor_offen.yaml" };
+      case "config_entries/get":
+        return options.chats ? [{ entry_id: "bot", domain: "telegram_bot" }] : [];
+      case "config_entries/subentries/list":
+        return Object.entries(options.chats ?? {}).map(([unique_id, title]) => ({
+          subentry_id: `s${unique_id}`,
+          subentry_type: "allowed_chat_ids",
+          title,
+          unique_id,
+        }));
       case "lovelace/dashboards/list":
         return (options.dashboards ?? []).map((url_path) => ({ url_path, mode: "storage" }));
       case "lovelace/dashboards/create":

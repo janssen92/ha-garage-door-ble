@@ -19,6 +19,7 @@ import {
   renderNotify,
   savedAutomation,
   statusText,
+  telegramChats,
 } from "../../custom_components/garage_door_ble/frontend/garage-door-notify.js";
 
 /** @typedef {import("../../custom_components/garage_door_ble/frontend/garage-door-notify.js").NotifyModel} NotifyModel */
@@ -191,7 +192,7 @@ describe("dashboard", () => {
 
 describe("notifyForm", () => {
   it("edits the blueprint's inputs, texts folded away", () => {
-    const form = notifyForm(de);
+    const form = notifyForm(de, []);
     assert.deepEqual(
       form.schema.map((field) => field["name"]),
       ["doors", "mobile_devices", "telegram_chat", "texts"],
@@ -205,6 +206,30 @@ describe("notifyForm", () => {
     assert.equal(form.computeHelper({ name: "texts" }), de.textsHelp);
     assert.equal(form.computeHelper({ name: "telegram_chat" }), de.help.telegram_chat);
     assert.equal(form.computeHelper({ name: "doors" }), undefined);
+  });
+});
+
+describe("telegramChats", () => {
+  const chat = (/** @type {unknown} */ unique_id, /** @type {unknown} */ title) => ({ subentry_type: "allowed_chat_ids", unique_id, title });
+
+  it("offers each allowed chat once, by name", () => {
+    assert.deepEqual(telegramChats([chat("1", "Anna"), chat("-2", "Family"), chat("1", "Anna"), chat("3", "")]), [
+      { value: "1", label: "Anna" },
+      { value: "-2", label: "Family" },
+      { value: "3", label: "3" },
+    ]);
+  });
+
+  it("ignores everything else", () => {
+    assert.deepEqual(telegramChats([null, chat(null, "x"), chat("", "x"), { subentry_type: "other", unique_id: "4", title: "x" }]), []);
+  });
+
+  it("is a dropdown that also takes another ID; without chats a text field", () => {
+    const selector = (/** @type {import("../../custom_components/garage_door_ble/frontend/garage-door-notify.js").ChatOption[]} */ chats) =>
+      notifyForm(de, chats).schema.find((field) => field["name"] === "telegram_chat")?.["selector"];
+    const options = [{ value: "1", label: "Anna" }];
+    assert.deepEqual(selector(options), { select: { options, mode: "dropdown", custom_value: true } });
+    assert.deepEqual(selector([]), { text: {} });
   });
 });
 
