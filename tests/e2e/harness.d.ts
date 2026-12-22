@@ -19,8 +19,12 @@ interface MountOptions {
   installs?: "current" | "modified";
   /** Notification card: saving the automation waits for `releaseSave()`. */
   holdSave?: boolean;
+  /** Notification card: the chats of a Telegram bot, name by chat ID (default: no bot). */
+  chats?: Record<string, string>;
   /** WebSocket message types that fail. */
   failing?: string[];
+  /** WebSocket message types that never answer. */
+  hanging?: string[];
 }
 
 interface Window {

@@ -90,7 +90,7 @@ export const TEXTS = {
       form: {
         doors: "Doors",
         mobile_devices: "Phones (Home Assistant app)",
-        telegram_chat: "Telegram chat ID",
+        telegram_chat: "Telegram chat",
         texts: "Texts",
         text_hint: "Ventilation hint",
         text_warning: "Warning",
@@ -98,7 +98,7 @@ export const TEXTS = {
         text_closed: "Closed (after the close button)",
         text_not_closed: "Not closed (after the close button)",
       },
-      help: { telegram_chat: "Needs the Telegram bot integration. Empty: no Telegram." },
+      help: { telegram_chat: "The chats allowed in the Telegram bot integration, or a chat ID. Empty: no Telegram." },
     },
     form: {
       title: "Title",
@@ -211,7 +211,7 @@ export const TEXTS = {
       form: {
         doors: "Tore",
         mobile_devices: "Handys (Home-Assistant-App)",
-        telegram_chat: "Telegram-Chat-ID",
+        telegram_chat: "Telegram-Chat",
         texts: "Texte",
         text_hint: "Hinweis Lüften",
         text_warning: "Warnung",
@@ -219,7 +219,7 @@ export const TEXTS = {
         text_closed: "Rückmeldung zu (nach „Schließen“)",
         text_not_closed: "Rückmeldung nicht zu (nach „Schließen“)",
       },
-      help: { telegram_chat: "Braucht die Integration Telegram bot. Leer: kein Telegram." },
+      help: { telegram_chat: "Die in der Integration Telegram bot erlaubten Chats, oder eine Chat-ID. Leer: kein Telegram." },
     },
     form: {
       title: "Titel",
