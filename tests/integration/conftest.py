@@ -30,7 +30,7 @@ from custom_components.garage_door_ble.const import (
 
 EVIDENCE_MARKERS = ("observed", "decided", "assumed")
 # The door's behaviour: each test says where its expectation comes from (AGENTS.md).
-EVIDENCE_REQUIRED = ("test_door.py", "test_init.py")
+EVIDENCE_REQUIRED = ("test_door.py", "test_init.py", "test_recordings.py")
 
 
 def evidence_problems(items: list[pytest.Item]) -> list[str]:

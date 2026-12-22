@@ -13,7 +13,9 @@ Other drives with BlueSecur may differ — reports welcome.
   in the advertisement itself and a long packet (position, maintenance, serial) as **scan response**. A passive
   scanner (Home Assistant's default for proxies) sees only the short one from a resting drive; the long one needs an
   active scan - **also during a run**: passively, a run shows only as two status packets, "moving" at the start and
-  "idle" at the end, without a single position in between. A full run took 18 s up and 22 s down.
+  "idle" at the end, without a single position in between. A full run took 17-18 s up and 22-23 s down.
+- The speed changes over a run: slow at the ends, fastest in the middle, up to 8-9 %/s up and 6 %/s down (over
+  1-3 s). Recorded runs: `tests/recordings/`.
 - **An idle status packet can come in the middle of a run**, between its positions, which go on right after. Only
   a position that stops changing ends a run.
 - **No new status packet after a stop, nor after a run to the ventilation position**: after a stop by channel 1, and
