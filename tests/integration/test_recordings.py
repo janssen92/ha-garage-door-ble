@@ -47,8 +47,9 @@ def recording(name: str) -> list[Packet]:
 def position_at(packets: list[Packet], t: float) -> float:
     """Where the door really was, between the packets in a straight line."""
     seen = [(p.t, p.position) for p in packets if p.position is not None]
-    before = max((s for s in seen if s[0] <= t), default=seen[0])
-    after = min((s for s in seen if s[0] > t), default=seen[-1])
+    # In the order received: several packets can carry the same time.
+    before = next((s for s in reversed(seen) if s[0] <= t), seen[0])
+    after = next((s for s in seen if s[0] > t), seen[-1])
     if after[0] <= before[0]:
         return before[1]
     return before[1] + (after[1] - before[1]) * (t - before[0]) / (after[0] - before[0])
@@ -116,7 +117,7 @@ FULL_RUNS = [("open-fully", "opening", "open", 100.0), ("close-fully", "closing"
 
 
 @pytest.mark.parametrize(("name", "running", "arrived", "end"), FULL_RUNS)
-@pytest.mark.observed("tests/recordings: full runs")
+@pytest.mark.observed("docs/drive.md: Advertisement - during a run the position comes live (tests/recordings)")
 async def test_a_recorded_run_is_shown_from_start_to_end(
     replay: Replay, name: str, running: str, arrived: str, end: float
 ) -> None:
@@ -171,7 +172,9 @@ async def test_a_stop_reaches_the_recorded_run_before_its_end(
         assert replay.sent == [CHANNEL_IMPULSE]
 
 
-@pytest.mark.observed("tests/recordings: status packets only")
+@pytest.mark.observed(
+    "docs/drive.md: Advertisement - passively, a run shows only as two status packets (tests/recordings)"
+)
 async def test_a_recorded_run_without_positions_takes_no_direction(replay: Replay) -> None:
     """Which way it goes is not known; that it runs is."""
     packets = recording("status-packets-only")
@@ -181,3 +184,9 @@ async def test_a_recorded_run_without_positions_takes_no_direction(replay: Repla
             for service in ("open_cover", "close_cover"):
                 with pytest.raises(HomeAssistantError):
                     await replay.press(service)
+
+
+@pytest.mark.assumed("packets with the same time are taken in the order received")
+def test_the_last_of_several_packets_at_once_is_where_the_door_is() -> None:
+    packets = [Packet(1.0, bytes([0, 2 * position]) + bytes(15)) for position in (94, 93)]
+    assert position_at(packets, 1.0) == 93

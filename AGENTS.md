@@ -16,7 +16,8 @@ says where its expectation comes from, with exactly one marker:
 | `@pytest.mark.assumed("<reason>")` | A guess: review finding, "could happen", a number nobody measured. | Yes, when an observation contradicts it – it then becomes `observed`. |
 
 `tests/integration/test_door.py` and `test_init.py` refuse to run a test without one of these markers.
-A pull request that changes or removes an observed test fails the check *Observed tests*
+A pull request that changes or removes an observed test or a recorded run (`tests/recordings/`) fails the check
+*Observed tests*
 (`scripts/observed_guard.py`) until the maintainer adds the label `test-change-approved`.
 
 Rules:
