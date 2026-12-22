@@ -104,6 +104,7 @@ const hass = (value) => ({
   callWS: async (message) => {
     win.ws.push(message);
     if (options.failing?.includes(String(message["type"]))) throw { code: "unknown_error", message: "kaputt" };
+    if (options.hanging?.includes(String(message["type"]))) return new Promise(() => {});
     switch (message["type"]) {
       case "garage_door_ble/blueprint":
         if (message["install"]) options = { ...options, blueprint: options.installs ?? "current" };

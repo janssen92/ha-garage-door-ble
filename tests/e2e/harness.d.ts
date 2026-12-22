@@ -23,6 +23,8 @@ interface MountOptions {
   chats?: Record<string, string>;
   /** WebSocket message types that fail. */
   failing?: string[];
+  /** WebSocket message types that never answer. */
+  hanging?: string[];
 }
 
 interface Window {

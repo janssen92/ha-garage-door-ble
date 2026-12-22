@@ -231,3 +231,8 @@ test("the Telegram chats of the bot are offered by name; unreadable ones leave t
   await expect.poll(selector).toEqual({ text: {} });
   expect(errors).toEqual([]);
 });
+
+test("a Telegram bot that does not answer does not hold up the form", async ({ page }) => {
+  await mount(page, { chats: { 4711: "Anna" }, hanging: ["config_entries/subentries/list"] });
+  await expect(card(page).locator("ha-form")).toBeAttached();
+});

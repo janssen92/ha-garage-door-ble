@@ -387,7 +387,10 @@ export function defineNotify() {
     set hass(hass) {
       const first = !this._hass;
       this._hass = hass;
-      if (first && hass.user?.is_admin) void this._load();
+      if (first && hass.user?.is_admin) {
+        void this._load();
+        void this._loadChats();
+      }
       this._render();
     }
 
@@ -412,13 +415,11 @@ export function defineNotify() {
     async _load() {
       const hass = /** @type {NotifyHass} */ (this._hass);
       this._loading = true;
-      const [blueprint, dashboard, config, chats] = await Promise.allSettled([
+      const [blueprint, dashboard, config] = await Promise.allSettled([
         hass.callWS({ type: `${PLATFORM}/blueprint` }),
         this._findDashboard(),
         hass.callApi("GET", `config/automation/config/${AUTOMATION_ID}`),
-        this._findChats(),
       ]);
-      this._chats = chats.status === "fulfilled" ? chats.value : [];
       const status = blueprint.status === "fulfilled" ? record(blueprint.value)?.["status"] : null;
       const saved = savedAutomation(config);
       this._setup = {
@@ -430,6 +431,12 @@ export function defineNotify() {
         this._input = inputsOf(saved, this._doors());
       }
       this._loading = false;
+      this._render();
+    }
+
+    /** On its own: the form works without the chats, so it does not wait for them. */
+    async _loadChats() {
+      this._chats = await this._findChats().catch(() => []);
       this._render();
     }
 
