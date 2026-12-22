@@ -70,3 +70,18 @@ def test_new():
 """
     )
     assert _changed(after) == []
+
+
+RUN = "tests/recordings/run.jsonl"
+
+
+def test_a_recorded_run_is_evidence_as_a_whole() -> None:
+    before = observed_guard.evidence(RUN, '{"t": 0.0}\n')
+    assert observed_guard.changed(before, observed_guard.evidence(RUN, '{"t": 0.0}\n')) == []
+    assert observed_guard.changed(before, observed_guard.evidence(RUN, '{"t": 0.5}\n')) == [RUN]
+    assert observed_guard.changed(before, {}) == [RUN]
+
+
+def test_only_tests_and_recorded_runs_are_evidence() -> None:
+    paths = ["tests/lib/test_a.py", RUN, "tests/recordings/README.md", "tests/e2e/data.jsonl"]
+    assert [path for path in paths if observed_guard.is_evidence(path)] == ["tests/lib/test_a.py", RUN]
